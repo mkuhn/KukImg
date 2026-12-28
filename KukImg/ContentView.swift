@@ -108,12 +108,16 @@ struct ContentView: View {
                 Label("View", systemImage: "arrow.up.arrow.down")
             }
         }
-        ToolbarItem(placement: .primaryAction) {
-            Toggle(isOn: selectModeBinding) {
-                Label("Select", systemImage: "checkmark.circle")
+        // Neither this nor the Fullscreen button does anything in the viewer;
+        // leaving them out makes room for the zoom controls.
+        if !model.isFullscreen {
+            ToolbarItem(placement: .primaryAction) {
+                Toggle(isOn: selectModeBinding) {
+                    Label("Select", systemImage: "checkmark.circle")
+                }
+                .help("Select multiple images")
+                .disabled(model.visibleItems.isEmpty)
             }
-            .help("Select multiple images")
-            .disabled(model.visibleItems.isEmpty)
         }
         ToolbarItem(placement: .primaryAction) {
             Button { model.shareCurrent() } label: {
@@ -137,18 +141,15 @@ struct ContentView: View {
             }
             .disabled(model.currentItem == nil)
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                if model.currentItem != nil { model.isFullscreen = true }
-            } label: {
-                Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
+        if !model.isFullscreen {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    if model.currentItem != nil { model.isFullscreen = true }
+                } label: {
+                    Label("Fullscreen", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .disabled(model.currentItem == nil)
             }
-            .disabled(model.currentItem == nil)
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Slider(value: $thumbSize, in: 80...360)
-                .frame(width: 140)
-                .help("Thumbnail size")
         }
     }
 
@@ -283,7 +284,35 @@ struct ContentView: View {
         return text
     }
 
+    /// The size bar takes its own space above the grid, which also keeps the
+    /// thumbnails from scrolling under the window toolbar.
     private var grid: some View {
+        VStack(spacing: 0) {
+            thumbSizeBar
+            Divider()
+            gridContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(minWidth: 400)
+    }
+
+    private var thumbSizeBar: some View {
+        HStack(spacing: 6) {
+            Spacer()
+            Image(systemName: "photo").imageScale(.small)
+            Slider(value: $thumbSize, in: 80...360) { Text("Thumbnail size") }
+                .labelsHidden()
+                .controlSize(.small)
+                .frame(width: 140)
+            Image(systemName: "photo").imageScale(.large)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .help("Thumbnail size")
+    }
+
+    private var gridContent: some View {
         Group {
             if model.isLoading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -297,7 +326,6 @@ struct ContentView: View {
                 ImageGridView(thumbSize: CGFloat(thumbSize))
             }
         }
-        .frame(minWidth: 400)
     }
 
     private var emptyDescription: String {

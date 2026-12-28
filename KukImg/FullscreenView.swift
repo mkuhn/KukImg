@@ -33,7 +33,7 @@ struct FullscreenView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color.black
             if let item {
                 PhotoCanvas(
                     item: item,
@@ -41,14 +41,16 @@ struct FullscreenView: View {
                     pixelSize: $pixelSize,
                     backgroundColor: .black
                 )
-                .ignoresSafeArea()
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
             } else {
                 ProgressView().tint(.white)
             }
             chrome
         }
-        .ignoresSafeArea()
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
+        // The photo stays below the window toolbar; this covers the split view
+        // that would otherwise show through behind it.
+        .background { Color(nsColor: .windowBackgroundColor).ignoresSafeArea() }
+        .zoomToolbar(mode: $zoomMode, math: math)
         .focusable()
         .focusEffectDisabled()
         .focused($focused)

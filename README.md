@@ -20,12 +20,12 @@ Designed for flipping through large folders of photos with zero friction — thu
 
 ## Features
 
-- **Fast grid browsing** — lazy grid with quantized thumbnail sizes, adjustable via a toolbar slider; thumbnails are served from a memory cache backed by QuickLook (the same cache Finder uses) with an ImageIO fallback
+- **Fast grid browsing** — lazy grid with quantized thumbnail sizes, adjustable via a slider above the grid; thumbnails are served from a memory cache backed by QuickLook (the same cache Finder uses) with an ImageIO fallback
 - **Instant navigation** — photos are decoded at the size of the viewer (not their native resolution), the photos around the current one are decoded ahead of time in both directions (those taken close together first), a photo already in memory appears without any delay, the previous photo stays up until the next one is ready (no blank flash), and queued prefetches that are no longer nearby are dropped, so browsing stays smooth even in folders with thousands of images. Holding an arrow key moves from photo to photo, each one fully drawn before the next, and stops the moment the key is released
 - **RAW friendly** — camera RAW files are shown from their embedded full-size preview while browsing; the raw data is only developed when you zoom in past it
 - **Detail view** — fit-to-window by default, pinch to zoom, double-click to toggle fit ↔ 100 %, zoom shortcuts (⌘+/⌘−/⌘1/⌘0), progressive loading (instant preview → viewer-size decode → full native decode only when zoom needs it), animated GIF, APNG and WebP playback, EXIF orientation handled correctly
 - **Apple Photos library** — browse All Photos, Favorites, Recents and your albums straight from the sidebar; photos are rendered by PhotoKit at screen size, edits made in Photos are shown, the album updates when the library changes, and originals are exported to a size-capped cache only for sharing, converting or deep zoom
-- **Fullscreen mode** — distraction-free viewing with a slideshow (adjustable interval, optional loop, neighbors preloaded, cursor auto-hidden)
+- **Fullscreen mode** — distraction-free viewing below the window toolbar, which keeps the zoom controls at hand, with a slideshow (adjustable interval, optional loop, neighbors preloaded, cursor auto-hidden)
 - **Culling** — flag images as Pick (P) or Reject (X), clear with U; the flag of the current photo always shows in fullscreen, even when the controls hide; filter the grid by flag, copy or move all picked images to a folder (in the background, with progress), send all rejected to Trash. Flags are saved as green "Pick" and red "Reject" Finder tags, so they survive quitting, travel with the files and are searchable in Finder and Spotlight. For Photos items a Pick is the heart (Favorite), synced both ways with Photos on all your devices; their Rejects are kept inside Kuk
 - **Multi-selection** — ⇧/⌘-click, ⌘A, or an iPhone-style Selection Mode (⇧⌘S) with checkboxes; share, convert, copy, trash and rename act on the whole selection
 - **Convert** (⇧⌘E) — batch conversion to PNG, JPEG, HEIC, TIFF, WebP, GIF or BMP with adjustable quality
@@ -116,6 +116,7 @@ Build and run the `KukImg` scheme (⌘R). The only dependency is [Sparkle](https
 - `PhotosEditing` — the only writes to the Photos library: hearts and deletion. `PhotosAssetVersions` keeps an asset's URL (and so its cached images) stable when Kuk changes its heart
 - `MetadataCache` — deduplicated EXIF reads shared by the status bar and info panel
 - `PhotoCanvas` — shared image surface of the detail and fullscreen views: progressive loading, gapless switching (synchronous cache lookups; the old photo is replaced in one step), zoom & pan (NSScrollView-backed)
+- `ZoomToolbar` — the zoom buttons and percentage in the window toolbar, shared by the detail and fullscreen views
 - `HeldKeyStepper` — paces a held arrow key: a key repeat counts only once `PhotoCanvas` has fully shown the current photo and while the key is still down; other repeats are dropped, never queued
 - All decoding runs off the main thread. Thumbnail work is cancelled once nobody waits for it; a display-size decode that has started finishes and is cached
 
