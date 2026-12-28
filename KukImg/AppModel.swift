@@ -90,8 +90,8 @@ nonisolated enum SortOrder: String, CaseIterable, Codable, Sendable {
     var isSizeBased: Bool { self == .sizeDesc || self == .sizeAsc }
 }
 
-/// Culling flags. Files keep them as Finder tags, Photos assets in the app's
-/// defaults (see `FinderTags` / `AssetFlagStore`).
+/// Culling flags. Files keep them as Finder tags; for Photos assets a pick is
+/// the heart and a reject lives in the app's defaults (see `FinderTags` / `AssetFlagStore`).
 nonisolated enum ImageFlag: String, Sendable {
     case pick, reject
 }
@@ -238,6 +238,13 @@ final class AppModel {
     /// Files whose tags are being written in the background; a scan that read
     /// them mid-write must not overwrite the in-memory flag.
     private var flagWritesInFlight: Set<URL> = []
+    /// Photos assets whose heart is being changed, with the number of pending
+    /// changes. Until those are done, the in-memory flag is the current one.
+    private var assetFlagWrites: [String: Int] = [:]
+    /// Heart changes run one after another, so the last key press wins.
+    private var lastAssetFlagWrite: Task<Void, Never>?
+    /// The system's delete confirmation is up; another one mustn't queue.
+    private var isDeletingAssets = false
     /// Folder navigation requests run one after another, each starting from
     /// wherever the previous one went.
     private var folderNavigation: Task<Void, Never>?
@@ -258,6 +265,8 @@ final class AppModel {
         photos.onLibraryChange = { [weak self] in
             self?.refreshPhotoAlbum()
             self?.indexPhotosLibrary()
+            // Hearts may have changed on photos among the results.
+            if self?.searchResults != nil { self?.scheduleSearch() }
         }
         contentSearch.onEnabledChange = { [weak self] enabled in self?.contentSearchToggled(enabled) }
         contentSearch.onIndexUpdate = { [weak self] in
@@ -492,7 +501,8 @@ final class AppModel {
                 guard !Task.isCancelled else { return }
                 if !checked.outdated.isEmpty { await index.enqueue(checked.outdated) }
                 var updated = self.flags
-                for (url, flag) in checked.flags { updated[url] = flag }
+                let writing = Set(checked.items.filter { self.isWritingFlag(of: $0) }.map(\.url))
+                for (url, flag) in checked.flags where !writing.contains(url) { updated[url] = flag }
                 if updated != self.flags { self.flags = updated }
                 self.contentMatches = nil
                 self.searchResults = checked.items
@@ -928,8 +938,8 @@ final class AppModel {
 
     // MARK: - Photos
 
-    /// Switches the grid over to a Photos album. Assets are read-only here:
-    /// trashing and renaming stay disabled, everything else materializes a
+    /// Switches the grid over to a Photos album. Assets can be flagged and
+    /// trashed but not renamed or rotated; everything else materializes a
     /// cached copy on demand.
     func displayPhotos(_ album: PhotoAlbum) {
         endEverywhereSearch()
@@ -950,29 +960,45 @@ final class AppModel {
     /// selection (by asset, since an edit gives an asset a new URL).
     private func refreshPhotoAlbum() {
         guard let album = photoAlbum else { return }
-        loadPhotos(album, keeping: selection)
+        // Interrupting the first load: that one's selection is still wanted.
+        loadPhotos(album, keeping: isLoading ? rememberedSelections[album.id] : nil)
     }
 
-    private func loadPhotos(_ album: PhotoAlbum, keeping wanted: ImageItem.ID?) {
+    /// `remembered` is selected when nothing is by the time the album is there.
+    private func loadPhotos(_ album: PhotoAlbum, keeping remembered: ImageItem.ID?) {
         scanGeneration += 1
         scanTask?.cancel()
         let generation = scanGeneration
         let order = sortOrder
-        let wantedAsset = wanted.flatMap { id in items.first { $0.id == id }?.assetIdentifier }
 
         Task { @MainActor in
             let fetched = await self.photos.items(in: album)
-            let sorted = await Task.detached(priority: .userInitiated) {
-                AppModel.sorted(fetched, by: order)
+            let (sorted, stored) = await Task.detached(priority: .userInitiated) {
+                (AppModel.sorted(fetched, by: order), AssetFlagStore.current())
             }.value
             guard generation == self.scanGeneration else { return }
 
-            let stored = AssetFlagStore.all()
+            AssetFlagStore.set(nil, for: stored.outdatedRejects.filter { self.assetFlagWrites[$0] == nil })
+            // An edited photo comes back under a new URL, so a flag still
+            // being written has to be carried over by asset.
+            var writing: [String: ImageFlag] = [:]
+            if !self.assetFlagWrites.isEmpty {
+                for item in self.items where self.isWritingFlag(of: item) {
+                    if let id = item.assetIdentifier { writing[id] = self.flags[item.url] }
+                }
+            }
             var updated = self.flags
             for item in sorted {
-                if let id = item.assetIdentifier { updated[item.url] = stored[id] }
+                guard let id = item.assetIdentifier else { continue }
+                updated[item.url] = self.isWritingFlag(of: item) ? writing[id] : stored.flags[id]
             }
-            self.flags = updated
+            if updated != self.flags { self.flags = updated }
+
+            // Taken now rather than when the fetch began: the user may have
+            // moved on in the meantime.
+            let wanted = self.selection ?? remembered
+            let previousIndex = self.currentIndex
+            let wantedAsset = self.currentItem?.assetIdentifier
 
             // Only a fresh load picks the first image; a library refresh
             // keeps "nothing selected" after Escape.
@@ -980,10 +1006,15 @@ final class AppModel {
             self.isLoading = false
             self.items = sorted
             if let wanted, self.index(of: wanted) != nil {
-                self.selection = wanted
+                // Assigning would collapse a multi-selection.
+                if self.selection != wanted { self.selection = wanted }
             } else if let wantedAsset,
-                      let match = sorted.first(where: { $0.assetIdentifier == wantedAsset }) {
+                      let match = self.visibleItems.first(where: { $0.assetIdentifier == wantedAsset }) {
                 self.selection = match.id
+            } else if let previousIndex, !self.visibleItems.isEmpty {
+                // Gone from the album (un-hearted in Favorites, deleted):
+                // go on with the photo that took its place.
+                self.selection = self.visibleItems[min(previousIndex, self.visibleItems.count - 1)].id
             } else if self.selection == nil, initialLoad {
                 self.selection = self.visibleItems.first?.id
             }
@@ -1128,19 +1159,51 @@ final class AppModel {
 
     /// Moves files to the Trash. The grid updates at once; the file operations
     /// run in the background, and anything that couldn't be trashed comes back
-    /// with the rescan that follows a failure.
+    /// with the rescan that follows a failure. Photos assets go to Recently
+    /// Deleted in the library instead.
     func delete(_ targets: [ImageItem]) {
-        // Photos assets live in the system library — Kuk never deletes those.
-        let deletable = targets.filter { !$0.isAsset }
-        guard !deletable.isEmpty else { NSSound.beep(); return }
+        guard !targets.isEmpty else { NSSound.beep(); return }
+        let files = targets.filter { !$0.isAsset }
+        if !files.isEmpty {
+            let actionName = files.count == 1
+                ? String(localized: "Move to Trash")
+                : String(localized: "Move \(files.count) Images to Trash")
+            performTrash(files.map(\.url), actionName: actionName)
+            removeFromGrid(files)
+        }
+        deleteAssets(targets.compactMap(\.assetIdentifier))
+    }
 
-        let ids = Set(deletable.map(\.id))
-        let firstIdx = deletable.compactMap { index(of: $0.id) }.min()
-        let actionName = deletable.count == 1
-            ? String(localized: "Move to Trash")
-            : String(localized: "Move \(deletable.count) Images to Trash")
-        performTrash(deletable.map(\.url), actionName: actionName)
+    /// macOS asks for confirmation, so the photos leave the grid only once
+    /// that was given. There is no undo: PhotoKit can't restore, Photos can.
+    private func deleteAssets(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        guard !isDeletingAssets else { NSSound.beep(); return }
+        isDeletingAssets = true
+        Task {
+            let result = await PhotosEditing.delete(ids)
+            isDeletingAssets = false
+            switch result {
+            case .cancelled:
+                break
+            case .failed:
+                NSSound.beep()
+            case .deleted(let deleted):
+                // Something in the selection (a shared photo) had to stay.
+                if deleted.count < ids.count { NSSound.beep() }
+                AssetFlagStore.set(nil, for: deleted)
+                let gone = Set(deleted)
+                removeFromGrid((searchResults ?? items).filter { $0.assetIdentifier.map(gone.contains) ?? false })
+            }
+        }
+    }
 
+    /// Takes items out of the grid and selects what follows them.
+    private func removeFromGrid(_ removed: [ImageItem]) {
+        guard !removed.isEmpty else { return }
+        let ids = Set(removed.map(\.id))
+        let firstIdx = removed.compactMap { index(of: $0.id) }.min()
+        for id in ids { flags[id] = nil }
         searchResults?.removeAll { ids.contains($0.id) }
         items.removeAll { ids.contains($0.id) }
         withoutSyncing { selectedIDs = [] }
@@ -1326,8 +1389,8 @@ final class AppModel {
     }
 
     /// Sets (nil clears) a flag; setting the flag every target already has
-    /// toggles it off, so `P` `P` un-picks. Persisted as Finder tags on files
-    /// and in the asset store for Photos items.
+    /// toggles it off, so `P` `P` un-picks. Persisted as Finder tags on files,
+    /// and as the heart or in the asset store for Photos items.
     func setFlag(_ flag: ImageFlag?, for targets: [ImageItem]) {
         guard !targets.isEmpty else { return }
         let newFlag: ImageFlag? = if let flag, targets.allSatisfy({ flags[$0.url] == flag }) {
@@ -1344,7 +1407,7 @@ final class AppModel {
 
     private func persist(_ flag: ImageFlag?, for targets: [ImageItem]) {
         let assetIDs = targets.compactMap(\.assetIdentifier)
-        if !assetIDs.isEmpty { AssetFlagStore.set(flag, for: assetIDs) }
+        if !assetIDs.isEmpty { persist(flag, forAssets: assetIDs) }
 
         let files = targets.filter { !$0.isAsset }.map(\.url)
         guard !files.isEmpty else { return }
@@ -1360,6 +1423,34 @@ final class AppModel {
                 for url in files { FinderTags.write(flag, to: url) }
             }.value
             flagWritesInFlight.subtract(files)
+        }
+    }
+
+    private func isWritingFlag(of item: ImageItem) -> Bool {
+        item.assetIdentifier.map { assetFlagWrites[$0] != nil } ?? false
+    }
+
+    private func persist(_ flag: ImageFlag?, forAssets ids: [String]) {
+        for id in ids { assetFlagWrites[id, default: 0] += 1 }
+        let previous = lastAssetFlagWrite
+        lastAssetFlagWrite = Task {
+            await previous?.value
+            let succeeded = await AssetFlagStore.write(flag, for: ids)
+            for id in ids {
+                let remaining = (assetFlagWrites[id] ?? 1) - 1
+                assetFlagWrites[id] = remaining > 0 ? remaining : nil
+            }
+            guard !succeeded else { return }
+            // Photos refused: show what the library really has.
+            NSSound.beep()
+            let actual = await Task.detached(priority: .userInitiated) { AssetFlagStore.current().flags }.value
+            let failed = Set(ids)
+            var updated = flags
+            for item in items + (searchResults ?? []) where !isWritingFlag(of: item) {
+                if let id = item.assetIdentifier, failed.contains(id) { updated[item.url] = actual[id] }
+            }
+            flags = updated
+            if flagFilter != .all { updateVisibleItems() }
         }
     }
 
@@ -1410,12 +1501,7 @@ final class AppModel {
         }
     }
 
-    func trashRejected() {
-        let rejected = items.filter { flags[$0.url] == .reject && !$0.isAsset }
-        guard !rejected.isEmpty else { NSSound.beep(); return }
-        delete(rejected)
-        for item in rejected { flags[item.url] = nil }
-    }
+    func trashRejected() { delete(items.filter { flags[$0.url] == .reject }) }
 
     // MARK: - Rotation
 

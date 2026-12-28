@@ -61,6 +61,7 @@ final class PhotosLibraryModel {
             }
         }
         await reloadAlbums()
+        await AssetFlagStore.migratePicks()
     }
 
     private func reloadAlbums() async {
@@ -168,7 +169,11 @@ final class PhotosLibraryModel {
             fetched.append(asset)
             let filename = sanitize(originalFilename(of: asset) ?? "\(asset.localIdentifier).jpg")
             let url = PhotosMaterializer.cacheURL(
-                assetID: asset.localIdentifier, version: asset.modificationDate, filename: filename
+                assetID: asset.localIdentifier,
+                version: PhotosAssetVersions.shared.version(
+                    of: asset.localIdentifier, modified: asset.modificationDate
+                ),
+                filename: filename
             )
             items.append(ImageItem(
                 url: url,

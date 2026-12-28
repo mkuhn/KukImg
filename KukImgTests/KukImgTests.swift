@@ -887,3 +887,30 @@ struct RecentFoldersTests {
         #expect(RecentFolders.resolve(RecentFolder(bookmark: Data(), path: gone, name: "Gone", lastOpened: .now)) == nil)
     }
 }
+
+// MARK: - Photos flags
+
+struct AssetFlagTests {
+    @Test func heartsArePicks() {
+        let result = AssetFlagStore.merge(stored: ["a": .reject, "b": .pick], hearted: ["c"])
+        #expect(result.flags == ["a": .reject, "b": .pick, "c": .pick])
+        #expect(result.outdatedRejects.isEmpty)
+    }
+
+    @Test func aHeartOverridesAnOlderReject() {
+        let result = AssetFlagStore.merge(stored: ["a": .reject, "b": .reject], hearted: ["a"])
+        #expect(result.flags == ["a": .pick, "b": .reject])
+        #expect(result.outdatedRejects == ["a"])
+    }
+
+    @Test func aHeartKeepsTheVersionUntilTheNextEdit() {
+        let versions = PhotosAssetVersions()
+        let original = Date(timeIntervalSince1970: 1)
+        let hearted = Date(timeIntervalSince1970: 2)
+        let edited = Date(timeIntervalSince1970: 3)
+        #expect(versions.version(of: "a", modified: original) == original)
+        versions.keep(original, for: "a", modified: hearted)
+        #expect(versions.version(of: "a", modified: hearted) == original)
+        #expect(versions.version(of: "a", modified: edited) == edited)
+    }
+}

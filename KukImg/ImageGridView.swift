@@ -265,7 +265,6 @@ struct ImageGridView: View {
         Button(role: .destructive) { model.delete(targets) } label: {
             Label("Move to Trash\(label)", systemImage: "trash")
         }
-        .disabled(targets.allSatisfy(\.isAsset))
     }
 
     /// A context menu acts on the whole selection when the clicked item is part

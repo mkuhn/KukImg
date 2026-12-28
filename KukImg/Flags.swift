@@ -81,19 +81,75 @@ nonisolated enum FinderTags {
     }
 }
 
-/// Photos assets have no file Kuk may tag, so their flags live in the app's
-/// defaults, keyed by the asset's local identifier.
+/// Flags of Photos assets. A Pick is the photo's heart (Favorite) in the
+/// library, so it syncs with the user's other devices. Photos has nothing like
+/// a Reject, so those live in the app's defaults, keyed by the asset's local
+/// identifier, together with picks of assets that can't be hearted.
 nonisolated enum AssetFlagStore {
     private static let key = "assetFlags"
+    private static let migratedKey = "assetPicksMovedToHearts"
 
-    static func all() -> [String: ImageFlag] {
+    struct Snapshot: Sendable {
+        var flags: [String: ImageFlag]
+        /// Rejects hearted since (say, on the iPhone); their entry is obsolete.
+        var outdatedRejects: [String]
+    }
+
+    /// Flags kept in the defaults only.
+    static func stored() -> [String: ImageFlag] {
         let raw = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
         return raw.compactMapValues(ImageFlag.init(rawValue:))
     }
 
+    /// All flags, hearts included. Queries the library: call it off the main
+    /// thread.
+    static func current() -> Snapshot {
+        // Defaults first: a reject is stored only once its heart is gone, so
+        // a heart found afterwards is newer than the reject.
+        let stored = stored()
+        return merge(stored: stored, hearted: PhotosEditing.hearted())
+    }
+
+    static func merge(stored: [String: ImageFlag], hearted: Set<String>) -> Snapshot {
+        var flags = stored
+        for id in hearted { flags[id] = .pick }
+        let outdated = stored.filter { $0.value == .reject && hearted.contains($0.key) }.map(\.key)
+        return Snapshot(flags: flags, outdatedRejects: outdated)
+    }
+
+    /// Main actor only, so that updates of the dictionary can't get lost.
+    @MainActor
     static func set(_ flag: ImageFlag?, for ids: [String]) {
+        guard !ids.isEmpty else { return }
         var raw = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
         for id in ids { raw[id] = flag?.rawValue }
         UserDefaults.standard.set(raw, forKey: key)
+    }
+
+    /// Brings the library in line with a flag the user set. False if the
+    /// library refused, in which case the stored flags are unchanged.
+    @MainActor
+    static func write(_ flag: ImageFlag?, for ids: [String]) async -> Bool {
+        let result = await PhotosEditing.setHeart(flag == .pick, for: ids)
+        guard !result.failed else { return false }
+        if flag == .pick {
+            set(nil, for: result.changed)
+            set(.pick, for: result.unsupported)
+        } else {
+            set(flag, for: ids)
+        }
+        return true
+    }
+
+    /// Picks made before they were hearts become hearts, once.
+    @MainActor
+    static func migratePicks() async {
+        let defaults = UserDefaults.standard
+        guard !AppEnvironment.isRunningTests, !defaults.bool(forKey: migratedKey) else { return }
+        let picks = stored().filter { $0.value == .pick }.map(\.key)
+        if !picks.isEmpty {
+            guard await write(.pick, for: picks) else { return }
+        }
+        defaults.set(true, forKey: migratedKey)
     }
 }

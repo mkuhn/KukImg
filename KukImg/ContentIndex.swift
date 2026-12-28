@@ -399,7 +399,7 @@ nonisolated enum SearchResultCheck {
     @concurrent
     static func run(_ found: [ImageItem], order: SortOrder) async -> Result {
         var result = Result()
-        let assetFlags = AssetFlagStore.all()
+        let assetFlags = found.contains(where: \.isAsset) ? AssetFlagStore.current().flags : [:]
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .tagNamesKey]
         result.items.reserveCapacity(found.count)
         for item in found {
