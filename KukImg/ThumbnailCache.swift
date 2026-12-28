@@ -21,8 +21,9 @@ actor ThumbnailCache {
         buckets.first { $0 >= pointSize } ?? buckets[buckets.count - 1]
     }
 
-    /// Grid thumbnails (buckets ≤ 512).
-    private let thumbs: NSCache<NSString, NSImage> = {
+    /// Grid thumbnails (buckets ≤ 512). NSCache is thread-safe, so `bestCached`
+    /// can read both caches synchronously, without hopping to the actor.
+    private nonisolated(unsafe) let thumbs: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 6000
         c.totalCostLimit = 256 * 1024 * 1024
@@ -30,7 +31,7 @@ actor ThumbnailCache {
     }()
 
     /// Larger previews, kept apart so they don't evict grid thumbnails.
-    private let previews: NSCache<NSString, NSImage> = {
+    private nonisolated(unsafe) let previews: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 64
         c.totalCostLimit = 256 * 1024 * 1024
@@ -46,7 +47,7 @@ actor ThumbnailCache {
     private var inFlight: [String: Pending] = [:]
     private var nextID = 0
 
-    private func cache(for bucket: CGFloat) -> NSCache<NSString, NSImage> {
+    private nonisolated func cache(for bucket: CGFloat) -> NSCache<NSString, NSImage> {
         bucket > 512 ? previews : thumbs
     }
 
@@ -94,7 +95,7 @@ actor ThumbnailCache {
 
     /// The largest thumbnail of this item already in memory, if any. Lets the
     /// viewer show something sharp-ish the instant the selection lands.
-    func bestCached(for item: ImageItem, scale: CGFloat) -> NSImage? {
+    nonisolated func bestCached(for item: ImageItem, scale: CGFloat) -> NSImage? {
         for bucket in Self.buckets.reversed() {
             let key = Self.key(item, bucket: bucket, scale: scale) as NSString
             if let image = cache(for: bucket).object(forKey: key) { return image }

@@ -33,7 +33,9 @@ nonisolated enum DecodeTier {
 actor FullImageCache {
     static let shared = FullImageCache()
 
-    private let cache: NSCache<NSString, NSImage> = {
+    /// NSCache is thread-safe, so lookups skip the actor: the viewer needs them
+    /// synchronously to swap photos without a blank frame.
+    private nonisolated(unsafe) let cache: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 16
         c.totalCostLimit = 768 * 1024 * 1024
@@ -53,7 +55,7 @@ actor FullImageCache {
 
     /// A decode already in memory that is at least `cap` pixels on its longest
     /// side (nil `cap` asks for native only).
-    func cached(for item: ImageItem, cap: Int?) -> NSImage? {
+    nonisolated func cached(for item: ImageItem, cap: Int?) -> NSImage? {
         let base = Self.baseKey(item)
         if let native = cache.object(forKey: "\(base)|0" as NSString) { return native }
         guard let cap else { return nil }
@@ -65,7 +67,7 @@ actor FullImageCache {
 
     /// The sharpest decode of the item in memory at any size — a good
     /// stand-in while a bigger one is decoded (e.g. entering fullscreen).
-    func largestCached(for item: ImageItem) -> NSImage? {
+    nonisolated func largestCached(for item: ImageItem) -> NSImage? {
         let base = Self.baseKey(item)
         if let native = cache.object(forKey: "\(base)|0" as NSString) { return native }
         for tier in DecodeTier.tiers(atLeast: DecodeTier.minimum).reversed() {

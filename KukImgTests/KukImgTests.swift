@@ -456,6 +456,18 @@ struct DecodeTierTests {
         #expect(math.apply(.zoomIn, to: .fit) == .zoom(0.625))
         #expect(math.apply(.actualSize, to: .fit) == .zoom(1))
     }
+
+    @Test func fitLabelHasNoPercentageUntilTheSizeIsKnown() {
+        let container = CGSize(width: 500, height: 500)
+        let unknown = ZoomMath(containerSize: container, pixelSize: nil, displayScale: 2)
+        let known = ZoomMath(
+            containerSize: container,
+            pixelSize: CGSize(width: 2000, height: 1000),
+            displayScale: 2
+        )
+        #expect(!unknown.label(for: .fit).contains("%"))
+        #expect(known.label(for: .fit).contains("50"))
+    }
 }
 
 // MARK: - Scanning & folder navigation
@@ -578,13 +590,13 @@ struct DecodingTests {
         let photo = ImageItem(url: url, modifiedAt: Date(), fileSize: 0)
         let cache = FullImageCache()
 
-        #expect(await cache.cached(for: photo, cap: 2048) == nil)
+        #expect(cache.cached(for: photo, cap: 2048) == nil)
         let decoded = try #require(await cache.image(for: photo, cap: 3072))
         #expect(decoded.pixelLongestSide == 3072)
-        let reused = await cache.cached(for: photo, cap: 2048)
+        let reused = cache.cached(for: photo, cap: 2048)
         #expect(reused === decoded)
-        #expect(await cache.cached(for: photo, cap: 3584) == nil)
-        #expect(await cache.largestCached(for: photo) === decoded)
+        #expect(cache.cached(for: photo, cap: 3584) == nil)
+        #expect(cache.largestCached(for: photo) === decoded)
     }
 
     @Test func concurrentThumbnailRequestsShareOneResult() async throws {
@@ -599,7 +611,7 @@ struct DecodingTests {
         let (a, b) = await (first, second)
         let image = try #require(a)
         #expect(image === b)
-        #expect(await cache.bestCached(for: photo, scale: 2) === image)
+        #expect(cache.bestCached(for: photo, scale: 2) === image)
     }
 }
 

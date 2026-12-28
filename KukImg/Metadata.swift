@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import AppKit
+import os
 
 nonisolated struct ImageMetadata: Sendable {
     var pixelWidth: Int?
@@ -28,14 +29,15 @@ nonisolated struct ImageMetadata: Sendable {
 actor MetadataCache {
     static let shared = MetadataCache()
 
-    private var cache: [String: ImageMetadata] = [:]
+    /// Behind a lock rather than the actor, so `cached` can answer synchronously.
+    private nonisolated let cache = OSAllocatedUnfairLock<[String: ImageMetadata]>(initialState: [:])
     private var inFlight: [String: Task<ImageMetadata, Never>] = [:]
 
     /// `modifiedAt` keys the entry, so metadata of an externally overwritten
     /// file is re-read after the next rescan instead of served stale.
     func metadata(for url: URL, modifiedAt: Date) async -> ImageMetadata {
         let key = Self.key(url, modifiedAt)
-        if let cached = cache[key] { return cached }
+        if let cached = cache.withLock({ $0[key] }) { return cached }
         if let task = inFlight[key] { return await task.value }
         let task = Task.detached(priority: .userInitiated) {
             MetadataReader.read(url: url)
@@ -43,14 +45,17 @@ actor MetadataCache {
         inFlight[key] = task
         let meta = await task.value
         inFlight[key] = nil
-        if cache.count > 10_000 { cache.removeAll() }
-        cache[key] = meta
+        cache.withLock {
+            if $0.count > 10_000 { $0.removeAll() }
+            $0[key] = meta
+        }
         return meta
     }
 
     /// Metadata already read, without touching the file.
-    func cached(for url: URL, modifiedAt: Date) -> ImageMetadata? {
-        cache[Self.key(url, modifiedAt)]
+    nonisolated func cached(for url: URL, modifiedAt: Date) -> ImageMetadata? {
+        let key = Self.key(url, modifiedAt)
+        return cache.withLock { $0[key] }
     }
 
     private static func key(_ url: URL, _ modifiedAt: Date) -> String {

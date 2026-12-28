@@ -21,7 +21,7 @@ Designed for flipping through large folders of photos with zero friction — thu
 ## Features
 
 - **Fast grid browsing** — lazy grid with quantized thumbnail sizes, adjustable via a toolbar slider; thumbnails are served from a memory cache backed by QuickLook (the same cache Finder uses) with an ImageIO fallback
-- **Instant navigation** — photos are decoded at the size of the viewer (not their native resolution), neighbors are prefetched in the direction you browse, a photo already in memory appears without any delay, and prefetches that fall out of view are cancelled, so holding an arrow key stays smooth even in folders with thousands of images
+- **Instant navigation** — photos are decoded at the size of the viewer (not their native resolution), neighbors are prefetched in the direction you browse, a photo already in memory appears without any delay, the previous photo stays up until the next one is ready (no blank flash), and prefetches that fall out of view are cancelled, so holding an arrow key stays smooth even in folders with thousands of images
 - **RAW friendly** — camera RAW files are shown from their embedded full-size preview while browsing; the raw data is only developed when you zoom in past it
 - **Detail view** — fit-to-window by default, pinch to zoom, double-click to toggle fit ↔ 100 %, zoom shortcuts (⌘+/⌘−/⌘1/⌘0), progressive loading (instant preview → viewer-size decode → full native decode only when zoom needs it), animated GIF, APNG and WebP playback, EXIF orientation handled correctly
 - **Apple Photos library** — browse All Photos, Favorites, Recents and your albums straight from the sidebar (read-only); photos are rendered by PhotoKit at screen size, edits made in Photos are shown, the album updates when the library changes, and originals are exported to a size-capped cache only for sharing, converting or deep zoom
@@ -112,7 +112,7 @@ Build and run the `KukImg` scheme (⌘R). The only dependency is [Sparkle](https
 - `ContentIndex` / `ContentAnalyzer` — content search: an actor queues images for Vision (classification, plus text recognition when a quick detector finds text), keeps the results in a JSON index in Application Support and answers queries; the displayed folder is indexed first, unchanged images are never analyzed twice
 - `FinderTags` / `AssetFlagStore` — culling flags persisted as coloured Finder tags, or in the app's defaults for Photos items
 - `MetadataCache` — deduplicated EXIF reads shared by the status bar and info panel
-- `PhotoCanvas` — shared image surface of the detail and fullscreen views: progressive loading, zoom & pan (NSScrollView-backed), neighbor prefetching
+- `PhotoCanvas` — shared image surface of the detail and fullscreen views: progressive loading, gapless switching (synchronous cache lookups; the old photo is replaced in one step), zoom & pan (NSScrollView-backed), neighbor prefetching
 - All decoding runs off the main thread and respects task cancellation
 
 ## License

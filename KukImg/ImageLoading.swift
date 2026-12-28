@@ -16,8 +16,8 @@ nonisolated enum ImageLoading {
     }
 
     /// The sharpest thumbnail of the item already in memory, without any work.
-    static func cachedThumbnail(for item: ImageItem, scale: CGFloat) async -> NSImage? {
-        await ThumbnailCache.shared.bestCached(for: item, scale: scale)
+    static func cachedThumbnail(for item: ImageItem, scale: CGFloat) -> NSImage? {
+        ThumbnailCache.shared.bestCached(for: item, scale: scale)
     }
 
     /// Viewer-size decode, `cap` pixels on the longest side (see `DecodeTier`).
@@ -26,13 +26,13 @@ nonisolated enum ImageLoading {
     }
 
     /// A decode of at least `cap` pixels that is already in memory.
-    static func cachedDisplayImage(for item: ImageItem, cap: Int) async -> NSImage? {
-        await FullImageCache.shared.cached(for: item, cap: cap)
+    static func cachedDisplayImage(for item: ImageItem, cap: Int) -> NSImage? {
+        FullImageCache.shared.cached(for: item, cap: cap)
     }
 
     /// Any decode of the item already in memory, the sharpest first.
-    static func largestCachedDisplayImage(for item: ImageItem) async -> NSImage? {
-        await FullImageCache.shared.largestCached(for: item)
+    static func largestCachedDisplayImage(for item: ImageItem) -> NSImage? {
+        FullImageCache.shared.largestCached(for: item)
     }
 
     /// Native-resolution decode, for deep zoom.
@@ -75,8 +75,8 @@ nonisolated enum ImageLoading {
     }
 
     /// Metadata that is already in memory, without any disk or PhotoKit work.
-    static func cachedMetadata(for item: ImageItem) async -> ImageMetadata? {
-        await MetadataCache.shared.cached(for: item.url, modifiedAt: item.modifiedAt)
+    static func cachedMetadata(for item: ImageItem) -> ImageMetadata? {
+        MetadataCache.shared.cached(for: item.url, modifiedAt: item.modifiedAt)
     }
 
     /// A URL that really exists on disk, materializing a Photos asset first.

@@ -95,10 +95,11 @@ struct InfoPanel: View {
         .frame(width: 240)
         .background(.regularMaterial)
         .task(id: item) {
-            let cached = await ImageLoading.cachedMetadata(for: item)
-            meta = cached
-            histogram = nil
-            allSections = []
+            // The previous photo's values stay up until their replacements are
+            // ready, so the panel's layout doesn't collapse on every switch.
+            let cached = ImageLoading.cachedMetadata(for: item)
+            if let cached { meta = cached }
+            if !showAllMetadata { allSections = [] }
             // Skimming with a held arrow key reads nothing; the panel fills
             // in once the selection settles.
             try? await Task.sleep(for: ImageLoading.settleDelay)
@@ -112,13 +113,12 @@ struct InfoPanel: View {
                 meta = loaded
             }
             // Any thumbnail already in memory is plenty for a 96×96 resample.
-            var thumb = await ImageLoading.cachedThumbnail(for: item, scale: scale)
+            var thumb = ImageLoading.cachedThumbnail(for: item, scale: scale)
             if thumb == nil {
                 thumb = await ImageLoading.thumbnail(for: item, pointSize: 256, scale: scale)
             }
-            if let thumb, !Task.isCancelled {
-                histogram = HistogramBuilder.build(from: thumb)
-            }
+            guard !Task.isCancelled else { return }
+            histogram = thumb.flatMap { HistogramBuilder.build(from: $0) }
             if showAllMetadata { await loadAllMetadata() }
         }
         .onChange(of: showAllMetadata) { _, expanded in
@@ -134,11 +134,13 @@ struct InfoPanel: View {
     }
 
     private func loadAllMetadata() async {
-        guard fileAvailable else { return }
+        guard fileAvailable else { allSections = []; return }
         let url = item.url
-        allSections = await Task.detached(priority: .userInitiated) {
+        let sections = await Task.detached(priority: .userInitiated) {
             MetadataReader.allMetadata(url: url)
         }.value
+        guard !Task.isCancelled else { return }
+        allSections = sections
     }
 
     private func openInMaps(latitude: Double, longitude: Double) {

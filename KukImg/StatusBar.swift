@@ -51,13 +51,13 @@ struct StatusBar: View {
         .overlay(alignment: .top) { Divider() }
         .task(id: item) {
             guard let item else { meta = nil; return }
-            // Known metadata shows at once (no blank flash); otherwise the
-            // file is read only once the selection settles.
-            if let cached = await ImageLoading.cachedMetadata(for: item) {
+            // Known metadata shows at once; otherwise the file is read only
+            // once the selection settles, and the previous values stay up
+            // until then so the bar doesn't blink.
+            if let cached = ImageLoading.cachedMetadata(for: item) {
                 meta = cached
                 return
             }
-            meta = nil
             try? await Task.sleep(for: ImageLoading.settleDelay)
             guard !Task.isCancelled else { return }
             // Never materializes a Photos asset — PhotoKit answers directly.
