@@ -136,6 +136,8 @@ nonisolated enum MetadataReader {
             if byte >= 48 && byte <= 57 {
                 current = current * 10 + Int(byte - 48)
                 digits += 1
+                // No date has numbers this long; more digits would overflow.
+                if digits > 9 { return nil }
             } else if digits > 0 {
                 numbers.append(current)
                 current = 0
@@ -153,7 +155,9 @@ nonisolated enum MetadataReader {
         return exifCalendar.date(from: components)
     }
 
-    private static func formatShutter(_ seconds: Double) -> String {
+    /// Nil for values no camera means, such as the 0 some files carry.
+    static func formatShutter(_ seconds: Double) -> String? {
+        guard seconds.isFinite, seconds > 1e-9 else { return nil }
         if seconds >= 1 { return String(format: "%.1fs", seconds) }
         let denom = Int((1.0 / seconds).rounded())
         return "1/\(denom)s"
