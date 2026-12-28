@@ -97,6 +97,7 @@ struct FullscreenView: View {
 
     // MARK: - Chrome
 
+    /// Everything here auto-hides except the flag badge, which always shows.
     private var chrome: some View {
         VStack {
             HStack {
@@ -114,42 +115,42 @@ struct FullscreenView: View {
             }
             .padding()
             .onHover { overChrome = $0 }
+            .opacity(chromeVisible ? 1 : 0)
 
             Spacer()
 
             VStack(spacing: 10) {
                 if model.visibleItems.count > 1 {
                     filmstrip
+                        .opacity(chromeVisible ? 1 : 0)
                 }
                 HStack {
-                    if let item {
-                        chromeLabel { Text(item.name) }
-                    }
+                    // First in the row, so it stays put in the corner while
+                    // the labels next to it come and go.
                     if let item, let flag = model.flag(for: item) {
-                        chromeLabel {
-                            Label(
-                                flag == .pick ? "Picked" : "Rejected",
-                                systemImage: flag == .pick ? "checkmark.circle.fill" : "xmark.circle.fill"
-                            )
-                            .foregroundStyle(flag == .pick ? Color.green : Color.red)
+                        flagBadge(flag)
+                    }
+                    HStack {
+                        if let item {
+                            chromeLabel { Text(item.name) }
+                        }
+                        if isPlaying {
+                            chromeLabel { Label("Slideshow", systemImage: "play.fill") }
+                        }
+                        if case .zoom = zoomMode {
+                            chromeLabel { Text(math.label(for: zoomMode)) }
+                        }
+                        Spacer()
+                        if let idx = model.currentIndex {
+                            chromeLabel { Text("\(idx + 1) / \(model.visibleItems.count)") }
                         }
                     }
-                    if isPlaying {
-                        chromeLabel { Label("Slideshow", systemImage: "play.fill") }
-                    }
-                    if case .zoom = zoomMode {
-                        chromeLabel { Text(math.label(for: zoomMode)) }
-                    }
-                    Spacer()
-                    if let idx = model.currentIndex {
-                        chromeLabel { Text("\(idx + 1) / \(model.visibleItems.count)") }
-                    }
+                    .opacity(chromeVisible ? 1 : 0)
                 }
             }
             .padding()
             .onHover { overChrome = $0 }
         }
-        .opacity(chromeVisible ? 1 : 0)
         .allowsHitTesting(chromeVisible)
         .animation(.easeInOut(duration: 0.2), value: chromeVisible)
         .animation(.easeInOut(duration: 0.2), value: isPlaying)
@@ -238,6 +239,24 @@ struct FullscreenView: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
+    }
+
+    /// On a dark capsule rather than glass, which turns mid-grey over dark
+    /// photos and leaves the colours hard to read.
+    private func flagBadge(_ flag: ImageFlag) -> some View {
+        Label {
+            Text(flag == .pick ? "Picked" : "Rejected")
+                .foregroundStyle(.white)
+        } icon: {
+            Image(systemName: flag == .pick ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Color.white, flag == .pick ? Color.green : Color.red)
+        }
+        .fontWeight(.medium)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.black.opacity(0.7), in: .capsule)
+        .overlay(Capsule().strokeBorder(.white.opacity(0.25)))
     }
 
     private func chromeLabel<Content: View>(@ViewBuilder content: () -> Content) -> some View {
