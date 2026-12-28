@@ -213,6 +213,8 @@ final class AppModel {
     @ObservationIgnored private var indexByID: [ImageItem.ID: Int] = [:]
     /// Flat index where each rendered section starts (just [0] ungrouped).
     @ObservationIgnored private var groupStarts: [Int] = [0]
+    /// Columns the grid currently shows, kept up to date by the grid.
+    @ObservationIgnored var gridColumns = 1
     /// Displayed items whose content matches the search ("This Folder").
     @ObservationIgnored private var contentMatches: Set<URL>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
@@ -649,13 +651,31 @@ final class AppModel {
             focusGridTile(at: 0, extending: false)
             return
         }
+        let target = verticalTarget(from: current, direction: direction, columns: columns, folderCount: folderCount)
+        focusGridTile(at: target, extending: extend)
+    }
+
+    /// Indices of the photos the down and up arrows lead to from the photo at
+    /// `index`, so they can be decoded ahead of time. Folder tiles are left out.
+    func verticalGridNeighbors(of index: Int) -> [Int] {
+        guard visibleItems.indices.contains(index) else { return [] }
+        let folderCount = gridFolders.count
+        return [1, -1].compactMap { direction in
+            let target = verticalTarget(
+                from: index + folderCount, direction: direction, columns: gridColumns, folderCount: folderCount
+            ) - folderCount
+            return target >= 0 && target != index ? target : nil
+        }
+    }
+
+    /// Works on positions in the tile sequence (folder tiles, then images).
+    private func verticalTarget(from position: Int, direction: Int, columns: Int, folderCount: Int) -> Int {
         var starts = folderCount > 0 ? [0] : []
         if !visibleItems.isEmpty { starts += groupStarts.map { $0 + folderCount } }
-        let target = GridMath.verticalTarget(
-            from: current, direction: direction, columns: columns,
-            groupStarts: starts, total: total
+        return GridMath.verticalTarget(
+            from: position, direction: direction, columns: columns,
+            groupStarts: starts, total: folderCount + visibleItems.count
         )
-        focusGridTile(at: target, extending: extend)
     }
 
     func selectFirstInGrid() {

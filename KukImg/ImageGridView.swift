@@ -101,6 +101,8 @@ struct ImageGridView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                 containerWidth = $0
             }
+            // The viewer decodes the photos one row up and down ahead of time.
+            .onChange(of: columnCount, initial: true) { _, new in model.gridColumns = new }
             .onDisappear { scrollPrefetcher.cancelAll() }
         }
     }

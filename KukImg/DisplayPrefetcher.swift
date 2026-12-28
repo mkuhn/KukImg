@@ -87,8 +87,6 @@ final class DisplayPrefetcher {
 
     /// Photos per side considered at all.
     private static let maximumReach = 200
-    /// Photos per side for Photos albums (iCloud downloads) and in Low Power Mode.
-    private static let shallowReach = 2
     private static let concurrentDecodes = 2
     /// How long to stay within the core after the system took photos back.
     private static let backOff = Duration.seconds(60)
@@ -101,6 +99,9 @@ final class DisplayPrefetcher {
 
     /// The photo in the viewer, then the ones around it, best first.
     private var plan: [ImageItem] = []
+    /// How many photos after the current one are a single key press away. They
+    /// are decoded first and held whatever the limits.
+    private var nearCount = 0
     /// What is left of the plan to look at.
     private var queue: ArraySlice<ImageItem> = []
     private var box: DecodeBox?
@@ -129,19 +130,25 @@ final class DisplayPrefetcher {
     }
 
     /// Replaces the plan with one around `index`. Decodes that are already
-    /// running finish, everything else that was queued is dropped.
-    func update(items: [ImageItem], index: Int, box: DecodeBox) {
+    /// running finish, everything else that was queued is dropped. `jumps` are
+    /// the photos other than the direct neighbours that one key press leads to:
+    /// the grid's rows above and below.
+    func update(items: [ImageItem], index: Int, jumps: [Int] = [], box: DecodeBox) {
         guard items.indices.contains(index) else { return cancelAll() }
         stopQueue()
         if box != self.box { coreItems = [] }
         self.box = box
         let current = items[index]
-        let isShallow = current.isAsset || ProcessInfo.processInfo.isLowPowerModeEnabled
-        let reach = isShallow ? Self.shallowReach : Self.maximumReach
+        let reach = Self.maximumReach
 
-        // The neighbours at once; the old core stays until the full plan is known.
-        let near = PrefetchPlan.order(around: index, count: items.count, reach: 1) { items[$0].modifiedAt }
-            .map { items[$0] }
+        // What the next key press can show at once; the old core stays until
+        // the full plan is known.
+        var nearIndices = PrefetchPlan.order(around: index, count: items.count, reach: 1) { items[$0].modifiedAt }
+        for jump in jumps where jump != index && items.indices.contains(jump) && !nearIndices.contains(jump) {
+            nearIndices.append(jump)
+        }
+        let near = nearIndices.map { items[$0] }
+        nearCount = near.count
         plan = [current] + near
         coreItems.formUnion(plan)
         holdCore()
@@ -160,9 +167,9 @@ final class DisplayPrefetcher {
                 }.map { window[$0] }
             }.value
             guard !Task.isCancelled, started == self.generation else { return }
-            // Starts with the same neighbours.
-            self.plan = [current] + ordered
-            self.queue += ordered.dropFirst(near.count)
+            let rest = ordered.filter { !near.contains($0) }
+            self.plan = [current] + near + rest
+            self.queue += rest
             self.chooseCore()
             self.pump()
         }
@@ -187,7 +194,7 @@ final class DisplayPrefetcher {
 
     private var coreLimit: Int {
         switch level {
-        case .critical: 0  // `chooseCore` keeps the direct neighbours anyway.
+        case .critical: 0  // `chooseCore` keeps the nearest photos anyway.
         case .warning: min(limits.reducedCore, limits.core)
         case .normal: NSApp.isActive ? limits.core : min(limits.reducedCore, limits.core)
         }
@@ -208,7 +215,7 @@ final class DisplayPrefetcher {
         for (position, item) in plan.enumerated() {
             // Photos not decoded yet count as filling the whole box.
             bytes += cache.cachedCost(for: item, box: box) ?? box.width * box.height * 4
-            if position > 2, bytes > limit { break }
+            if position > nearCount, bytes > limit { break }
             coreItems.insert(item)
         }
         holdCore()
@@ -224,11 +231,13 @@ final class DisplayPrefetcher {
 
     private func pump() {
         guard let box else { return }
-        // The direct neighbours are always worth it.
+        // What the next key press can show is always worth it.
         while running.count < Self.concurrentDecodes,
-              usedBytes < windowLimit || queue.first.map({ plan.prefix(3).contains($0) }) == true,
+              usedBytes < windowLimit || queue.first.map({ plan.prefix(nearCount + 1).contains($0) }) == true,
               let item = queue.popFirst() {
-            if let cost = cache.cachedCost(for: item, box: box), ImageLoading.cachedMetadata(for: item) != nil {
+            // Photos assets have their dimensions at hand; they are never cached.
+            if let cost = cache.cachedCost(for: item, box: box),
+               item.isAsset || ImageLoading.cachedMetadata(for: item) != nil {
                 usedBytes += cost
                 continue
             }

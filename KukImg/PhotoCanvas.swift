@@ -295,7 +295,9 @@ struct PhotoCanvas: View {
 
     private func prefetch(around target: ImageItem, box: DecodeBox) {
         guard let index = model.index(of: target.id) else { return }
-        model.displayPrefetcher.update(items: model.visibleItems, index: index, box: box)
+        // In fullscreen up and down go to the direct neighbours instead.
+        let jumps = model.isFullscreen ? [] : model.verticalGridNeighbors(of: index)
+        model.displayPrefetcher.update(items: model.visibleItems, index: index, jumps: jumps, box: box)
     }
 
     /// The decode ran out of pixels for the current zoom — fetch the

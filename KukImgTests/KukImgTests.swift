@@ -84,6 +84,14 @@ struct GridMathTests {
 
 @MainActor
 struct GridSelectionTests {
+    @Test func verticalNeighborsAreWhereTheArrowsLead() {
+        let model = model(with: (0..<10).map { "\($0).jpg" })
+        model.gridColumns = 4
+        #expect(model.verticalGridNeighbors(of: 5) == [9, 1])
+        #expect(model.verticalGridNeighbors(of: 0) == [4])
+        #expect(model.verticalGridNeighbors(of: 9) == [5])
+    }
+
     private func model(with names: [String]) -> AppModel {
         let model = AppModel()
         model.items = names.map { item($0) }
@@ -752,7 +760,7 @@ struct DecodingTests {
     /// Prefetches around the middle of nine photos and returns those in memory
     /// afterwards, before and after the system takes back all volatile memory.
     @MainActor private func prefetched(
-        window: Int, core: Int, reducedCore: Int, level: MemoryPressure.Level
+        window: Int, core: Int, reducedCore: Int, level: MemoryPressure.Level, jumps: [Int] = []
     ) async throws -> (before: Set<Int>, afterPurge: Set<Int>) {
         let tree = try TempTree()
         let photos = try (0..<9).map { try photo("\($0).jpg", in: tree) }
@@ -765,7 +773,7 @@ struct DecodingTests {
         )
         // The viewer holds the photo it shows.
         let shown = await cache.image(for: photos[4], box: box)
-        prefetcher.update(items: photos, index: 4, box: box)
+        prefetcher.update(items: photos, index: 4, jumps: jumps, box: box)
         func loaded() -> Set<Int> {
             Set(photos.indices.filter { cache.cachedCost(for: photos[$0], box: box) != nil })
         }
@@ -785,6 +793,12 @@ struct DecodingTests {
     @Test @MainActor func criticalPressureLeavesTheDirectNeighbours() async throws {
         let result = try await prefetched(window: 9, core: 9, reducedCore: 9, level: .critical)
         #expect(result.afterPurge == [3, 4, 5])
+    }
+
+    @Test @MainActor func gridRowJumpsAreHeldWhateverTheLimits() async throws {
+        // A 4-column grid: up and down lead to photos 0 and 8.
+        let result = try await prefetched(window: 9, core: 9, reducedCore: 9, level: .critical, jumps: [8, 0])
+        #expect(result.afterPurge == [0, 3, 4, 5, 8])
     }
 
     @Test func concurrentThumbnailRequestsShareOneResult() async throws {
