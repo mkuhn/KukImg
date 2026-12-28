@@ -61,3 +61,29 @@ struct MetadataRegressionTests {
         #expect(MetadataReader.parseExifDate(String(repeating: "9", count: 40)) == nil)
     }
 }
+
+@MainActor
+struct ConversionRegressionTests {
+    @Test func sameBaseNamesGetTheirOwnOutput() async throws {
+        let folder = try ImageFolder()
+        var items: [ImageItem] = []
+        for index in 0..<4 {
+            items.append(try folder.image("\(index).jpg", width: 1500, height: 1000))
+            items.append(try folder.image("\(index).tiff", type: "public.tiff", width: 1500, height: 1000))
+        }
+        let job = ConversionJob()
+        job.start(items: items, options: ConversionOptions(format: .png))
+        try await waitUntil { job.isFinished }
+        #expect(job.succeeded.count == 8)
+        #expect(Set(job.succeeded.compactMap(\.output)).count == 8)
+        #expect(folder.names.filter { $0.hasSuffix(".png") }.count == 8)
+    }
+
+    @Test func failedConversionsLeaveNothingBehind() throws {
+        let folder = try ImageFolder()
+        let broken = folder.url.appendingPathComponent("broken.jpg")
+        try Data([0, 1, 2]).write(to: broken)
+        #expect(throws: (any Error).self) { try ImageConverter.convert(broken, options: ConversionOptions(format: .png)) }
+        #expect(folder.names == ["broken.jpg"])
+    }
+}

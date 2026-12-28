@@ -99,11 +99,13 @@ nonisolated enum ImageConverter {
         let needsFlattening = hasAlpha && !options.format.supportsAlpha
 
         let folder = options.destination ?? source.deletingLastPathComponent()
-        let output = uniqueURL(
+        let output = try reserveOutput(
             in: folder,
             baseName: source.deletingPathExtension().lastPathComponent,
             extension: options.format.fileExtension
         )
+        var isWritten = false
+        defer { if !isWritten { try? FileManager.default.removeItem(at: output) } }
 
         guard let destination = CGImageDestinationCreateWithURL(
             output as CFURL, options.format.utType.identifier as CFString, 1, nil
@@ -143,10 +145,8 @@ nonisolated enum ImageConverter {
             CGImageDestinationAddImage(destination, cgImage, destinationProperties as CFDictionary)
         }
 
-        guard CGImageDestinationFinalize(destination) else {
-            try? FileManager.default.removeItem(at: output)
-            throw ConversionError.encodingFailed
-        }
+        guard CGImageDestinationFinalize(destination) else { throw ConversionError.encodingFailed }
+        isWritten = true
         return output
     }
 
@@ -194,15 +194,22 @@ nonisolated enum ImageConverter {
         return context.makeImage()
     }
 
-    private static func uniqueURL(in folder: URL, baseName: String, extension ext: String) -> URL {
-        let fm = FileManager.default
+    /// Claims a free name by creating an empty file there. Just looking for one
+    /// isn't enough: conversions run at the same time, and "IMG_1.raw" and
+    /// "IMG_1.jpg" want the same output.
+    private static func reserveOutput(in folder: URL, baseName: String, extension ext: String) throws -> URL {
         var candidate = folder.appendingPathComponent("\(baseName).\(ext)")
         var counter = 1
-        while fm.fileExists(atPath: candidate.path) {
+        while true {
+            let descriptor = open(candidate.path, O_CREAT | O_EXCL | O_WRONLY, 0o644)
+            if descriptor >= 0 {
+                close(descriptor)
+                return candidate
+            }
+            guard errno == EEXIST else { throw ConversionError.noDestination }
             candidate = folder.appendingPathComponent("\(baseName)-\(counter).\(ext)")
             counter += 1
         }
-        return candidate
     }
 
     /// Number of selected images that hold more than one frame — only the first
