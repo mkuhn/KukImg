@@ -19,7 +19,13 @@ struct ContentView: View {
                 detail
             }
             .navigationTitle(model.sourceTitle ?? "Kuk")
-            .toolbar { toolbar }
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button { model.pickFolder() } label: {
+                        Label("Open Folder", systemImage: "folder")
+                    }
+                }
+            }
             .searchable(text: $model.filterText, placement: .toolbar, prompt: searchPrompt)
             .modifier(SearchScopePicker(
                 isEnabled: model.contentSearch.isEnabled,
@@ -75,13 +81,10 @@ struct ContentView: View {
         }
     }
 
+    /// Attached to the detail column, which keeps these buttons out of the
+    /// toolbar section above the grid.
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            Button { model.pickFolder() } label: {
-                Label("Open Folder", systemImage: "folder")
-            }
-        }
+    private var detailToolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 Picker("Sort By", selection: sortBinding) {
@@ -284,21 +287,28 @@ struct ContentView: View {
         return text
     }
 
-    /// The size bar takes its own space above the grid, which also keeps the
-    /// thumbnails from scrolling under the window toolbar.
+    /// The divider separates the scroll view from the window's top edge, which
+    /// keeps the thumbnails from scrolling under the window toolbar.
     private var grid: some View {
         VStack(spacing: 0) {
-            thumbSizeBar
             Divider()
             gridContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 400)
+        // Attached to this column, so it sits at the right end of the toolbar
+        // section above the grid.
+        .toolbar {
+            // The viewer covers the grid and needs the room for its zoom controls.
+            if !model.isFullscreen {
+                ToolbarItem(placement: .primaryAction) { thumbSizeSlider }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+        }
     }
 
-    private var thumbSizeBar: some View {
+    private var thumbSizeSlider: some View {
         HStack(spacing: 6) {
-            Spacer()
             Image(systemName: "photo").imageScale(.small)
             Slider(value: $thumbSize, in: 80...360) { Text("Thumbnail size") }
                 .labelsHidden()
@@ -307,8 +317,6 @@ struct ContentView: View {
             Image(systemName: "photo").imageScale(.large)
         }
         .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
         .help("Thumbnail size")
     }
 
@@ -355,6 +363,7 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 300)
+        .toolbar { detailToolbar }
     }
 }
 
