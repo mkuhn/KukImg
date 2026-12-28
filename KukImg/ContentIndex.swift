@@ -421,7 +421,8 @@ nonisolated enum SearchResultCheck {
             result.items.append(current)
             result.flags.append((item.url, FinderTags.flag(fromTagNames: values.tagNames)))
         }
-        result.items = AppModel.sorted(result.items, by: order)
+        let dates = order.needsDateTaken ? MetadataReader.dateTakenMap(for: result.items) : [:]
+        result.items = AppModel.sorted(result.items, by: order, dateTaken: dates)
         return result
     }
 }

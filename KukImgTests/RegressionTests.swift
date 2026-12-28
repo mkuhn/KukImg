@@ -232,3 +232,22 @@ struct PhotosCacheTests {
         #expect(!fm.fileExists(atPath: folder.url.appendingPathComponent("abandoned/.partial-1").path))
     }
 }
+
+@MainActor
+struct SearchSortTests {
+    @Test func dateTakenComesFromTheFiles() async throws {
+        let folder = try ImageFolder()
+        var items: [ImageItem] = []
+        // The newer photo has the older file.
+        for (name, year, modified) in [("old.jpg", 2001, 2000.0), ("new.jpg", 2020, 1000.0)] {
+            let photo = try folder.image(name, properties: [
+                kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "\(year):01:01 00:00:00"]
+            ])
+            let date = Date(timeIntervalSince1970: modified)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: photo.url.path)
+            items.append(ImageItem(url: photo.url, modifiedAt: date, fileSize: photo.fileSize))
+        }
+        let result = await SearchResultCheck.run(items, order: .dateTakenDesc)
+        #expect(result.items.map(\.name) == ["new.jpg", "old.jpg"])
+    }
+}
