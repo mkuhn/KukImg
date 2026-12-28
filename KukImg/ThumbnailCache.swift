@@ -135,6 +135,9 @@ actor ThumbnailCache {
         }
     }
 
+    /// Seconds until ImageIO takes over from an unresponsive QuickLook.
+    private nonisolated static let quickLookTimeout = 10.0
+
     /// `size` is in points: QuickLook multiplies it by `scale`.
     private nonisolated static func quickLook(url: URL, pointSize: CGFloat, scale: CGFloat) async -> NSImage? {
         let request = QLThumbnailGenerator.Request(
@@ -148,8 +151,13 @@ actor ThumbnailCache {
         let box = UncheckedSendable(request)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { cont in
+                let answer = FirstAnswer(cont)
                 QLThumbnailGenerator.shared.generateBestRepresentation(for: box.value) { rep, _ in
-                    cont.resume(returning: rep?.nsImage)
+                    answer.give(rep?.nsImage)
+                }
+                // QuickLook works in another process, which may never answer.
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + quickLookTimeout) {
+                    if answer.give(nil) { QLThumbnailGenerator.shared.cancel(box.value) }
                 }
             }
         } onCancel: {
@@ -165,6 +173,25 @@ actor ThumbnailCache {
         } onCancel: {
             task.cancel()
         }
+    }
+}
+
+/// Resumes a continuation with the first answer and ignores later ones.
+nonisolated private final class FirstAnswer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<NSImage?, Never>?
+
+    init(_ continuation: CheckedContinuation<NSImage?, Never>) { self.continuation = continuation }
+
+    /// False when there was an answer before.
+    @discardableResult
+    func give(_ image: NSImage?) -> Bool {
+        let pending = lock.withLock {
+            defer { continuation = nil }
+            return continuation
+        }
+        pending?.resume(returning: image)
+        return pending != nil
     }
 }
 
