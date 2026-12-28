@@ -75,6 +75,8 @@ final class MemoryPressure {
 /// and only survives while nobody else needs the memory (`PurgeableBitmap`).
 /// Under pressure the system discards volatile memory within milliseconds, so
 /// then the core shrinks but stays, and nothing is prefetched beyond it.
+///
+/// In Low Data Mode only photos already on this Mac are prefetched.
 @MainActor
 final class DisplayPrefetcher {
     struct Limits {
@@ -121,6 +123,7 @@ final class DisplayPrefetcher {
         self.cache = cache
         self.limits = limits
         self.fixedLevel = fixedLevel
+        _ = LowDataMode.shared  // starts watching, so the answer is there in time
         pressure = MemoryPressure { [weak self] _ in self?.conditionsChanged() }
         for name in [NSApplication.didResignActiveNotification, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(
@@ -246,7 +249,7 @@ final class DisplayPrefetcher {
             let started = generation
             Task {
                 // Metadata too: the viewer needs the dimensions to lay it out.
-                let decoded = await cache.image(for: item, box: box)
+                let decoded = await cache.image(for: item, box: box, allowsNetwork: !LowDataMode.shared.isOn)
                 if coreItems.contains(item), let decoded { core[item] = decoded.image }
                 _ = await ImageLoading.metadata(for: item)
                 running.remove(item)

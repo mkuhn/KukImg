@@ -264,18 +264,19 @@ actor FullImageCache {
 
     nonisolated func purgeForTesting() { display.purgeForTesting() }
 
-    /// Decodes the photo to fit `box`; nil decodes natively.
-    func image(for item: ImageItem, box: DecodeBox?) async -> DisplayImage? {
+    /// Decodes the photo to fit `box`; nil decodes natively. Without
+    /// `allowsNetwork` a Photos item that isn't on this Mac gives nil.
+    func image(for item: ImageItem, box: DecodeBox?, allowsNetwork: Bool = true) async -> DisplayImage? {
         if let hit = cached(for: item, box: box) { return hit }
         let key = Self.key(item)
-        let request = "\(key)|\(box.map { "\($0.width)x\($0.height)" } ?? "native")"
+        let request = "\(key)|\(box.map { "\($0.width)x\($0.height)" } ?? "native")\(allowsNetwork ? "" : "|local")"
         if let running = inFlight[request] { return await running.value }
 
         // Deliberately not tied to the caller's cancellation: other waiters
         // may join, and a finished decode is cached for the next arrow-key hit.
         let store = box == nil ? natives : display
         let task = Task.detached(priority: .userInitiated) { () -> DisplayImage? in
-            guard let decoded = await Self.load(item, box: box) else { return nil }
+            guard let decoded = await Self.load(item, box: box, allowsNetwork: allowsNetwork) else { return nil }
             return store.insert(decoded.image, key: key, isNative: decoded.isNative, box: box)
         }
         inFlight[request] = task
@@ -284,14 +285,19 @@ actor FullImageCache {
         return image
     }
 
-    private nonisolated static func load(_ item: ImageItem, box: DecodeBox?) async -> ImageDecoder.Decoded? {
+    private nonisolated static func load(
+        _ item: ImageItem, box: DecodeBox?, allowsNetwork: Bool
+    ) async -> ImageDecoder.Decoded? {
         switch item.origin {
         case .file:
             return ImageDecoder.decode(url: item.url, box: box)
         case .asset(let id):
             // PhotoKit renders a display-size image from its own derivatives
             // (often without touching iCloud); only deep zoom needs the export.
-            if let box, let decoded = await loadFromPhotos(id, box: box) { return decoded }
+            if let box, let decoded = await loadFromPhotos(id, box: box, allowsNetwork: allowsNetwork) {
+                return decoded
+            }
+            guard allowsNetwork || FileManager.default.fileExists(atPath: item.url.path) else { return nil }
             guard let url = await PhotosMaterializer.shared.fileURL(for: id, cachedAt: item.url) else {
                 return nil
             }
@@ -299,11 +305,17 @@ actor FullImageCache {
         }
     }
 
-    private nonisolated static func loadFromPhotos(_ id: String, box: DecodeBox) async -> ImageDecoder.Decoded? {
+    private nonisolated static func loadFromPhotos(
+        _ id: String, box: DecodeBox, allowsNetwork: Bool
+    ) async -> ImageDecoder.Decoded? {
         guard let asset = PhotosAssetRegistry.shared.asset(for: id) else { return nil }
         let longest = box.fittedLongestSide(width: CGFloat(asset.pixelWidth), height: CGFloat(asset.pixelHeight))
-        guard let image = await PhotosImages.image(for: id, pixelSize: longest, quality: .display),
+        guard let image = await PhotosImages.image(
+                  for: id, pixelSize: longest, quality: .display, allowsNetwork: allowsNetwork
+              ),
               let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        // A small local stand-in must not pass for the sharp photo later on.
+        if !allowsNetwork, CGFloat(max(cg.width, cg.height)) < longest * 0.9 { return nil }
         let native = max(asset.pixelWidth, asset.pixelHeight)
         return ImageDecoder.Decoded(image: cg, isNative: native > 0 && max(cg.width, cg.height) >= native - 1)
     }
