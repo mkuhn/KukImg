@@ -242,11 +242,11 @@ struct ImageGridView: View {
         Button { model.rotate(targets, clockwise: false) } label: {
             Label("Rotate Left\(label)", systemImage: "rotate.left")
         }
-        .disabled(targets.allSatisfy(\.isAsset))
+        .disabled(!targets.contains(where: \.canRotate))
         Button { model.rotate(targets, clockwise: true) } label: {
             Label("Rotate Right\(label)", systemImage: "rotate.right")
         }
-        .disabled(targets.allSatisfy(\.isAsset))
+        .disabled(!targets.contains(where: \.canRotate))
         Button { model.requestRename(targets) } label: {
             Label("Rename\(label)…", systemImage: "pencil")
         }

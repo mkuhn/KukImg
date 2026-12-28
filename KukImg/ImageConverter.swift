@@ -244,19 +244,21 @@ nonisolated enum ImageRotator {
         let map = rotateCW ? clockwise : counterclockwise
         let next = map[current] ?? (rotateCW ? 6 : 8)
 
-        // Written next to the original so the final swap stays on one volume.
-        let tmp = url.deletingLastPathComponent()
-            .appendingPathComponent(".kuk-rotate-\(UUID().uuidString).\(url.pathExtension)")
+        // On the original's volume, so the final swap is a rename. A folder of
+        // its own, because ImageIO leaves a file behind when it fails.
+        let fm = FileManager.default
+        let folder = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer { try? fm.removeItem(at: folder) }
+        let tmp = folder.appendingPathComponent(url.lastPathComponent)
         guard let dest = CGImageDestinationCreateWithURL(tmp as CFURL, type, 1, nil) else {
             throw ConversionError.noDestination
         }
         let options = [kCGImageDestinationOrientation: next] as CFDictionary
         var error: Unmanaged<CFError>?
         guard CGImageDestinationCopyImageSource(dest, src, options, &error) else {
-            try? FileManager.default.removeItem(at: tmp)
             throw ConversionError.encodingFailed
         }
-        _ = try FileManager.default.replaceItemAt(url, withItemAt: tmp)
+        _ = try fm.replaceItemAt(url, withItemAt: tmp)
     }
 }
 

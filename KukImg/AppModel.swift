@@ -25,6 +25,9 @@ nonisolated struct ImageItem: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// Photos assets are read-only here, and GIF has no orientation tag.
+    var canRotate: Bool { !isAsset && url.pathExtension.lowercased() != "gif" }
+
     var assetIdentifier: String? {
         switch origin {
         case .file: nil
@@ -1530,7 +1533,7 @@ final class AppModel {
     /// Lossless rotation via the EXIF orientation tag. The rescan afterwards
     /// refreshes mtime-keyed caches, so thumbnails and the detail update.
     func rotate(_ targets: [ImageItem], clockwise: Bool) {
-        let rotatable = targets.filter { !$0.isAsset }
+        let rotatable = targets.filter(\.canRotate)
         guard !rotatable.isEmpty else { NSSound.beep(); return }
         Task {
             var failed = false

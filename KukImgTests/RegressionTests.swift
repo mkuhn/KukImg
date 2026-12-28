@@ -100,3 +100,24 @@ struct ConversionOrientationTests {
         #expect(result.pixelHeight == 60)
     }
 }
+
+@MainActor
+struct RotationRegressionTests {
+    @Test func rotatingKeepsTheFlagAndLeavesNothingBehind() throws {
+        let folder = try ImageFolder()
+        let photo = try folder.image("a.jpg", width: 60, height: 40)
+        FinderTags.write(.pick, to: photo.url)
+        try ImageRotator.rotateByExif(photo.url, clockwise: true)
+        #expect(MetadataReader.read(url: photo.url).pixelWidth == 40)
+        #expect(ImageScanner.scan(folder.url, recursive: false)?.flags.values.first == .pick)
+        #expect(folder.names == ["a.jpg"])
+    }
+
+    @Test func gifsAreLeftAlone() throws {
+        let folder = try ImageFolder()
+        let gif = try folder.image("a.gif", type: "com.compuserve.gif")
+        #expect(!gif.canRotate)
+        #expect(throws: (any Error).self) { try ImageRotator.rotateByExif(gif.url, clockwise: true) }
+        #expect(folder.names == ["a.gif"])
+    }
+}
