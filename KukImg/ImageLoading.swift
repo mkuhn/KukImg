@@ -20,14 +20,14 @@ nonisolated enum ImageLoading {
         ThumbnailCache.shared.bestCached(for: item, scale: scale)
     }
 
-    /// Viewer-size decode, `cap` pixels on the longest side (see `DecodeTier`).
-    static func displayImage(for item: ImageItem, cap: Int) async -> NSImage? {
-        await FullImageCache.shared.image(for: item, cap: cap)
+    /// Viewer-size decode, fitted into `box`.
+    static func displayImage(for item: ImageItem, box: DecodeBox) async -> DisplayImage? {
+        await FullImageCache.shared.image(for: item, box: box)
     }
 
-    /// A decode of at least `cap` pixels that is already in memory.
-    static func cachedDisplayImage(for item: ImageItem, cap: Int) -> NSImage? {
-        FullImageCache.shared.cached(for: item, cap: cap)
+    /// A decode sharp enough for `box` that is already in memory.
+    static func cachedDisplayImage(for item: ImageItem, box: DecodeBox) -> DisplayImage? {
+        FullImageCache.shared.cached(for: item, box: box)
     }
 
     /// Any decode of the item already in memory, the sharpest first.
@@ -36,8 +36,8 @@ nonisolated enum ImageLoading {
     }
 
     /// Native-resolution decode, for deep zoom.
-    static func fullImage(for item: ImageItem) async -> NSImage? {
-        await FullImageCache.shared.image(for: item, cap: nil)
+    static func fullImage(for item: ImageItem) async -> DisplayImage? {
+        await FullImageCache.shared.image(for: item, box: nil)
     }
 
     /// The file to play when the item is an animation (GIF, APNG, animated

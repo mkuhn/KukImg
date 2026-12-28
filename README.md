@@ -21,7 +21,7 @@ Designed for flipping through large folders of photos with zero friction — thu
 ## Features
 
 - **Fast grid browsing** — lazy grid with quantized thumbnail sizes, adjustable via a toolbar slider; thumbnails are served from a memory cache backed by QuickLook (the same cache Finder uses) with an ImageIO fallback
-- **Instant navigation** — photos are decoded at the size of the viewer (not their native resolution), neighbors are prefetched in the direction you browse, a photo already in memory appears without any delay, the previous photo stays up until the next one is ready (no blank flash), and prefetches that fall out of view are cancelled, so browsing stays smooth even in folders with thousands of images. Holding an arrow key moves from photo to photo, each one fully drawn before the next, and stops the moment the key is released
+- **Instant navigation** — photos are decoded at the size of the viewer (not their native resolution), the photos around the current one are decoded ahead of time in both directions (those taken close together first), a photo already in memory appears without any delay, the previous photo stays up until the next one is ready (no blank flash), and queued prefetches that are no longer nearby are dropped, so browsing stays smooth even in folders with thousands of images. Holding an arrow key moves from photo to photo, each one fully drawn before the next, and stops the moment the key is released
 - **RAW friendly** — camera RAW files are shown from their embedded full-size preview while browsing; the raw data is only developed when you zoom in past it
 - **Detail view** — fit-to-window by default, pinch to zoom, double-click to toggle fit ↔ 100 %, zoom shortcuts (⌘+/⌘−/⌘1/⌘0), progressive loading (instant preview → viewer-size decode → full native decode only when zoom needs it), animated GIF, APNG and WebP playback, EXIF orientation handled correctly
 - **Apple Photos library** — browse All Photos, Favorites, Recents and your albums straight from the sidebar (read-only); photos are rendered by PhotoKit at screen size, edits made in Photos are shown, the album updates when the library changes, and originals are exported to a size-capped cache only for sharing, converting or deep zoom
@@ -107,14 +107,16 @@ Build and run the `KukImg` scheme (⌘R). The only dependency is [Sparkle](https
 - `PhotosLibraryModel` / `PhotosMaterializer` — Photos albums as lightweight items; originals are exported to an LRU-trimmed cache only when something needs a real file
 - `ImageLoading` — one façade over both origins (files and Photos assets) for thumbnails, previews, full decodes and metadata
 - `ThumbnailCache` — one actor for thumbnails of files (QuickLook, ImageIO fallback) and Photos assets (PhotoKit); requests are quantized into size buckets, concurrent requests for the same thumbnail share one generation, and a generation is cancelled once nobody waits for it
-- `FullImageCache` / `DecodeTier` — decodes sized to the viewport in 512 px steps (a bigger cached decode serves a smaller request), RAW embedded previews, shared in-flight decodes
+- `FullImageCache` / `DecodeBox` — decodes fitted into the viewport, rounded up in 512 px steps (a bigger cached decode serves a smaller request), RAW embedded previews, shared in-flight decodes. Keeps up to half of the RAM, least recently used out first; native decodes for zoom are kept apart (two at most)
+- `PurgeableBitmap` — the cache's pixels in purgeable memory: while no image uses them, macOS can discard them, without swapping, when any app needs the RAM. A discarded photo is simply decoded again
+- `DisplayPrefetcher` / `PrefetchPlan` — decodes photos around the current one, up to a quarter of the RAM: both directions equally, but the rest of a sequence before photos across a gap in time. The closest are held in regular memory (an eighth of the RAM; 768 MB under memory pressure or in the background; only the direct neighbours when it is critical), because macOS discards volatile memory at once under pressure. Prefetching stops at that core under pressure and for a minute after macOS reclaimed cached photos, and at two photos per side for Photos albums and in Low Power Mode
 - `FolderNavigator` — depth-first walk of the open folder trees for next/previous folder
 - `ContentIndex` / `ContentAnalyzer` — content search: an actor queues images for Vision (classification, plus text recognition when a quick detector finds text), keeps the results in a JSON index in Application Support and answers queries; the displayed folder is indexed first, unchanged images are never analyzed twice
 - `FinderTags` / `AssetFlagStore` — culling flags persisted as coloured Finder tags, or in the app's defaults for Photos items
 - `MetadataCache` — deduplicated EXIF reads shared by the status bar and info panel
-- `PhotoCanvas` — shared image surface of the detail and fullscreen views: progressive loading, gapless switching (synchronous cache lookups; the old photo is replaced in one step), zoom & pan (NSScrollView-backed), neighbor prefetching
+- `PhotoCanvas` — shared image surface of the detail and fullscreen views: progressive loading, gapless switching (synchronous cache lookups; the old photo is replaced in one step), zoom & pan (NSScrollView-backed)
 - `HeldKeyStepper` — paces a held arrow key: a key repeat counts only once `PhotoCanvas` has fully shown the current photo and while the key is still down; other repeats are dropped, never queued
-- All decoding runs off the main thread and respects task cancellation
+- All decoding runs off the main thread. Thumbnail work is cancelled once nobody waits for it; a display-size decode that has started finishes and is cached
 
 ## License
 

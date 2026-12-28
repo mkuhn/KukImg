@@ -122,15 +122,17 @@ nonisolated enum ContentAnalyzer {
     }
 
     private static func cgImage(for item: ImageItem) async -> CGImage? {
-        let image: NSImage?
         switch item.origin {
         case .file:
-            image = ImageDecoder.decode(url: item.url, maxPixelSize: pixelSize)
+            let box = DecodeBox(width: Int(pixelSize), height: Int(pixelSize))
+            return ImageDecoder.decode(url: item.url, box: box)?.image
         case .asset(let id):
             // Local renditions only: indexing must not download the library.
-            image = await PhotosImages.image(for: id, pixelSize: pixelSize, quality: .thumbnail, allowsNetwork: false)
+            let image = await PhotosImages.image(
+                for: id, pixelSize: pixelSize, quality: .thumbnail, allowsNetwork: false
+            )
+            return image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         }
-        return image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 }
 

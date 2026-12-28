@@ -57,7 +57,8 @@ struct ZoomMath {
 }
 
 /// The image surface shared by DetailView and FullscreenView: progressive
-/// loading, animation playback, zoom & pan, and prefetching of the neighbours.
+/// loading, animation playback, and zoom & pan. Tells `DisplayPrefetcher` which
+/// photo is shown so it can decode the ones around it.
 ///
 /// Loading, cheapest first:
 /// 1. a decode already in memory (stepping back, or a prefetched neighbour)
@@ -78,15 +79,13 @@ struct PhotoCanvas: View {
     @Binding var pixelSize: CGSize?
     let backgroundColor: NSColor
 
-    @State private var fullImage: NSImage?
+    @State private var decoded: DisplayImage?
     @State private var preview: NSImage?
     /// Set for animations; playback happens in the AppKit layer.
     @State private var animatedURL: URL?
     @State private var animationChecked = false
-    /// Longest side, in pixels, that `fullImage` resolves; infinite once native.
-    @State private var decodedLongest: CGFloat = 0
-    /// Decode size the viewport calls for (0 until it has been laid out).
-    @State private var tier = 0
+    /// Decode size the viewport calls for (nil until it has been laid out).
+    @State private var box: DecodeBox?
     /// The item the current state belongs to. Trails `item` while a photo that
     /// isn't in memory yet is fetched and the previous one stays on screen.
     @State private var loadedItem: ImageItem?
@@ -100,7 +99,7 @@ struct PhotoCanvas: View {
 
     private struct LoadKey: Hashable {
         let item: ImageItem
-        let tier: Int
+        let box: DecodeBox?
     }
 
     private struct SpinnerKey: Hashable {
@@ -109,16 +108,15 @@ struct PhotoCanvas: View {
     }
 
     private static let spinnerDelay = Duration.milliseconds(300)
-    private static let native = CGFloat.greatestFiniteMagnitude
 
     private var isLoading: Bool {
-        loadedItem != item || (fullImage == nil && animatedURL == nil && failedItem != item)
+        loadedItem != item || (decoded == nil && animatedURL == nil && failedItem != item)
     }
 
     var body: some View {
         ZStack {
             Color(nsColor: backgroundColor)
-            if let image = fullImage ?? preview {
+            if let image = decoded?.image ?? preview {
                 ZoomableImageView(
                     image: image,
                     animatedURL: animatedURL,
@@ -141,13 +139,13 @@ struct PhotoCanvas: View {
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            tier = DecodeTier.forViewport(size, scale: scale)
+            box = DecodeBox(viewport: size, scale: scale)
         }
         .onChange(of: zoomMode) { _, _ in requestNativeIfNeeded() }
         // Runs before the frame with the new item is drawn, unlike the tasks
         // below, so a photo in memory replaces the old one without a gap.
         .onChange(of: item, initial: true) { _, new in
-            showFromMemory(new, cap: tier)
+            showFromMemory(new, box: box)
         }
         // Fires in the update that puts the finished photo on screen, so the
         // next key repeat is handled only after it was drawn.
@@ -155,7 +153,10 @@ struct PhotoCanvas: View {
             model.keyStepper.shownItem = shown
         }
         .onAppear { model.keyStepper.canvasAppeared() }
-        .onDisappear { model.keyStepper.canvasDisappeared() }
+        .onDisappear {
+            model.keyStepper.canvasDisappeared()
+            if !model.keyStepper.hasCanvas { model.displayPrefetcher.cancelAll() }
+        }
         .task(id: SpinnerKey(item: item, isLoading: isLoading)) {
             showsSpinner = false
             guard isLoading else { return }
@@ -167,14 +168,13 @@ struct PhotoCanvas: View {
             guard let target = nativeRequest else { return }
             let img = await ImageLoading.fullImage(for: target)
             if !Task.isCancelled, let img, loadedItem == target {
-                fullImage = img
-                decodedLongest = Self.native
+                decoded = img
             }
         }
         // Keyed on the whole item (not just the URL) so an externally modified
         // file reloads — the item's modifiedAt changes on rescan — and on the
-        // tier, so growing the window (or entering fullscreen) sharpens it.
-        .task(id: LoadKey(item: item, tier: tier)) { await load() }
+        // box, so growing the window (or entering fullscreen) sharpens it.
+        .task(id: LoadKey(item: item, box: box)) { await load() }
     }
 
     private func documentPointSize(fallback image: NSImage) -> CGSize {
@@ -195,11 +195,10 @@ struct PhotoCanvas: View {
     private func present(_ target: ImageItem, preview newPreview: NSImage?) {
         loadedItem = target
         zoomMode = .fit
-        fullImage = nil
+        decoded = nil
         preview = newPreview
         animatedURL = nil
         animationChecked = false
-        decodedLongest = 0
         nativeRequest = nil
         failedItem = nil
         pixelSize = ImageLoading.cachedMetadata(for: target).flatMap(Self.pixelSize(from:))
@@ -208,11 +207,11 @@ struct PhotoCanvas: View {
     /// Switches to `target` using only what is in memory: a big enough decode,
     /// or else a smaller one or the best thumbnail. Leaves the previous photo
     /// up when there is nothing to show yet.
-    private func showFromMemory(_ target: ImageItem, cap: Int) {
+    private func showFromMemory(_ target: ImageItem, box: DecodeBox?) {
         guard loadedItem != target else { return }
-        if cap > 0, let decode = ImageLoading.cachedDisplayImage(for: target, cap: cap) {
+        if let box, let decode = ImageLoading.cachedDisplayImage(for: target, box: box) {
             present(target, preview: nil)
-            show(decode, cap: cap)
+            show(decode)
         } else if let standIn = ImageLoading.largestCachedDisplayImage(for: target)
                     ?? ImageLoading.cachedThumbnail(for: target, scale: scale) {
             present(target, preview: standIn)
@@ -221,8 +220,8 @@ struct PhotoCanvas: View {
 
     private func load() async {
         let target = item
-        let cap = tier
-        showFromMemory(target, cap: cap)
+        let box = box
+        showFromMemory(target, box: box)
         if loadedItem != target {
             let thumb = await ImageLoading.thumbnail(for: target, pointSize: 512, scale: scale)
             guard !Task.isCancelled else { return }
@@ -234,15 +233,15 @@ struct PhotoCanvas: View {
 
         // The viewport grew (or was just laid out) and memory has a decode
         // that is big enough for it.
-        if cap > 0, !isResolved(cap),
-           let cached = ImageLoading.cachedDisplayImage(for: target, cap: cap) {
-            show(cached, cap: cap)
+        if let box, !isResolved(box),
+           let cached = ImageLoading.cachedDisplayImage(for: target, box: box) {
+            show(cached)
         }
         // Dimensions came only from memory so far; the file is read after the
         // debounce, so skimming past photos doesn't touch the disk.
-        guard cap > 0 else { return }
+        guard let box else { return }
 
-        let needsDecode = !isResolved(cap)
+        let needsDecode = !isResolved(box)
         if needsDecode, !model.keyStepper.isHolding {
             // 3. Debounce, then decode at viewport size.
             try? await Task.sleep(for: ImageLoading.settleDelay)
@@ -260,21 +259,22 @@ struct PhotoCanvas: View {
             animationChecked = true
             if let url {
                 animatedURL = url
+                prefetch(around: target, box: box)
                 return
             }
         }
         if needsDecode {
-            let img = await ImageLoading.displayImage(for: target, cap: cap)
+            let img = await ImageLoading.displayImage(for: target, box: box)
             guard !Task.isCancelled else { return }
             guard let img else {
                 failedItem = target
                 return
             }
-            show(img, cap: cap)
+            show(img)
         }
         // The user may have zoomed in while the decode was running.
         requestNativeIfNeeded()
-        await prefetchNeighbours(of: target, cap: cap)
+        prefetch(around: target, box: box)
     }
 
     private static func pixelSize(from meta: ImageMetadata) -> CGSize? {
@@ -282,41 +282,29 @@ struct PhotoCanvas: View {
         return CGSize(width: w, height: h)
     }
 
-    private func show(_ image: NSImage, cap: Int) {
-        fullImage = image
-        let longest = image.pixelLongestSide
-        // A decode that came out smaller than asked for is the whole image.
-        decodedLongest = longest < CGFloat(cap) - 1 ? Self.native : longest
-        if pixelSize == nil, decodedLongest == Self.native {
-            pixelSize = image.pixelDimensions
+    private func show(_ new: DisplayImage) {
+        decoded = new
+        if pixelSize == nil, new.isNative {
+            pixelSize = new.image.pixelDimensions
         }
     }
 
-    private func isResolved(_ cap: Int) -> Bool {
-        fullImage != nil && decodedLongest >= CGFloat(cap) - 1
+    private func isResolved(_ box: DecodeBox) -> Bool {
+        decoded?.resolves(box) == true
     }
 
-    /// Warms the neighbours at the same size, metadata included, so the next
-    /// arrow press is instant, forward first since browsing mostly moves ahead.
-    private func prefetchNeighbours(of target: ImageItem, cap: Int) async {
-        guard let idx = model.index(of: target.id) else { return }
-        let items = model.visibleItems
-        for offset in [1, 2, -1] {
-            guard !Task.isCancelled else { return }
-            let neighbour = idx + offset
-            guard items.indices.contains(neighbour) else { continue }
-            _ = await ImageLoading.displayImage(for: items[neighbour], cap: cap)
-            _ = await ImageLoading.metadata(for: items[neighbour])
-        }
+    private func prefetch(around target: ImageItem, box: DecodeBox) {
+        guard let index = model.index(of: target.id) else { return }
+        model.displayPrefetcher.update(items: model.visibleItems, index: index, box: box)
     }
 
     /// The decode ran out of pixels for the current zoom — fetch the
     /// native-size decode lazily.
     private func requestNativeIfNeeded() {
         // While the previous photo is still up, zooming it must not decode `item`.
-        guard loadedItem == item, fullImage != nil, decodedLongest < Self.native,
+        guard loadedItem == item, let decoded, !decoded.isNative,
               case .zoom(let z) = zoomMode, let px = pixelSize else { return }
-        if z * max(px.width, px.height) > decodedLongest * 1.05 {
+        if z * max(px.width, px.height) > decoded.image.pixelLongestSide * 1.05 {
             nativeRequest = item
         }
     }

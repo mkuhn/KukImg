@@ -464,24 +464,53 @@ struct HeldKeyStepperTests {
     }
 }
 
+// MARK: - Prefetch order
+
+struct PrefetchPlanTests {
+    private func order(_ seconds: [TimeInterval], around index: Int, reach: Int = 100) -> [Int] {
+        PrefetchPlan.order(around: index, count: seconds.count, reach: reach) {
+            Date(timeIntervalSince1970: seconds[$0])
+        }
+    }
+
+    @Test func alternatesWithinASequence() {
+        #expect(order([0, 2, 4, 6, 8, 10, 12], around: 3) == [4, 2, 5, 1, 6, 0])
+    }
+
+    @Test func staysInTheSequenceBeforeCrossingAGap() {
+        // The photo after the current one was taken an hour later.
+        #expect(order([0, 2, 4, 6, 3606, 3608], around: 3) == [4, 2, 1, 0, 5])
+    }
+
+    @Test func respectsTheEndsAndTheReach() {
+        #expect(order([0, 2, 4, 6], around: 0) == [1, 2, 3])
+        #expect(order([0, 2, 4, 6, 8, 10, 12], around: 3, reach: 1) == [4, 2])
+        #expect(order([0], around: 0).isEmpty)
+        #expect(order([0, 2], around: 0, reach: 0).isEmpty)
+    }
+}
+
 // MARK: - Decode sizes
 
 @MainActor
-struct DecodeTierTests {
+struct DecodeBoxTests {
     @Test func roundsTheViewportUpToAStep() {
-        #expect(DecodeTier.forViewport(CGSize(width: 1000, height: 700), scale: 2) == 2048)
-        #expect(DecodeTier.forViewport(CGSize(width: 1512, height: 982), scale: 2) == 3072)
+        #expect(DecodeBox(viewport: CGSize(width: 1000, height: 700), scale: 2) == DecodeBox(width: 2048, height: 1536))
+        #expect(DecodeBox(viewport: CGSize(width: 1512, height: 982), scale: 2) == DecodeBox(width: 3072, height: 2048))
     }
 
     @Test func clampsToTheLimits() {
-        #expect(DecodeTier.forViewport(.zero, scale: 2) == 0)
-        #expect(DecodeTier.forViewport(CGSize(width: 100, height: 100), scale: 1) == DecodeTier.minimum)
-        #expect(DecodeTier.forViewport(CGSize(width: 9000, height: 100), scale: 2) == DecodeTier.maximum)
+        #expect(DecodeBox(viewport: .zero, scale: 2) == nil)
+        #expect(DecodeBox(viewport: CGSize(width: 9000, height: 100), scale: 2)
+                == DecodeBox(width: DecodeBox.maximum, height: DecodeBox.minimum))
     }
 
-    @Test func largerTiersSatisfySmallerRequests() {
-        #expect(DecodeTier.tiers(atLeast: 7680) == [7680, 8192])
-        #expect(DecodeTier.tiers(atLeast: 9000).isEmpty)
+    @Test func fitsPhotosIntoTheBox() {
+        let box = DecodeBox(width: 5120, height: 3072)
+        #expect(box.fittedLongestSide(width: 8000, height: 4000) == 5120)
+        #expect(box.fittedLongestSide(width: 4000, height: 6000) == 3072)
+        // Never upscaled.
+        #expect(box.fittedLongestSide(width: 800, height: 600) == 800)
     }
 
     @Test func thumbnailBuckets() {
@@ -585,7 +614,7 @@ struct FolderNavigatorTests {
 // MARK: - Decoding pipeline
 
 /// Writes a solid-colour image (optionally several frames) with ImageIO.
-private func writeImage(_ url: URL, type: String, width: Int, height: Int, frames: Int = 1) throws {
+private func writeImage(_ url: URL, type: String, width: Int, height: Int, frames: Int = 1, orientation: Int = 1) throws {
     let context = try #require(CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
@@ -594,23 +623,43 @@ private func writeImage(_ url: URL, type: String, width: Int, height: Int, frame
     context.fill(CGRect(x: 0, y: 0, width: width, height: height))
     let image = try #require(context.makeImage())
     let destination = try #require(CGImageDestinationCreateWithURL(url as CFURL, type as CFString, frames, nil))
-    for _ in 0..<frames { CGImageDestinationAddImage(destination, image, nil) }
+    for _ in 0..<frames { CGImageDestinationAddImage(destination, image, [kCGImagePropertyOrientation: orientation] as CFDictionary) }
     #expect(CGImageDestinationFinalize(destination))
 }
 
 struct DecodingTests {
+    private let box = DecodeBox(width: 1536, height: 1024)
+
     @Test func decodesToTheRequestedSizeOrNative() throws {
         let tree = try TempTree()
         let url = tree.root.appendingPathComponent("big.jpg")
         try writeImage(url, type: "public.jpeg", width: 3000, height: 2000)
 
-        let capped = try #require(ImageDecoder.decode(url: url, maxPixelSize: 1024))
-        #expect(capped.pixelLongestSide == 1024)
+        let fitted = try #require(ImageDecoder.decode(url: url, box: box))
+        #expect(fitted.image.width == 1536)
+        #expect(!fitted.isNative)
         let native = try #require(ImageDecoder.decode(url: url))
-        #expect(native.pixelLongestSide == 3000)
-        // A cap above the native size never upscales.
-        let small = try #require(ImageDecoder.decode(url: url, maxPixelSize: 8192))
-        #expect(small.pixelLongestSide == 3000)
+        #expect(native.image.width == 3000)
+        #expect(native.isNative)
+        // A box above the native size never upscales.
+        let small = try #require(ImageDecoder.decode(url: url, box: DecodeBox(width: 8192, height: 8192)))
+        #expect(small.image.width == 3000)
+        #expect(small.isNative)
+    }
+
+    @Test func portraitPhotosAreFittedByHeight() throws {
+        let tree = try TempTree()
+        let url = tree.root.appendingPathComponent("portrait.jpg")
+        try writeImage(url, type: "public.jpeg", width: 2000, height: 3000)
+        let upright = try #require(ImageDecoder.decode(url: url, box: box))
+        #expect(upright.image.height == 1024)
+
+        // The same shape stored sideways with an EXIF rotation.
+        let turned = tree.root.appendingPathComponent("turned.jpg")
+        try writeImage(turned, type: "public.jpeg", width: 3000, height: 2000, orientation: 6)
+        let rotated = try #require(ImageDecoder.decode(url: turned, box: box))
+        #expect(rotated.image.height == 1024)
+        #expect(rotated.image.width < 1024)
     }
 
     @Test func onlyRealAnimationsCountAsAnimated() throws {
@@ -627,20 +676,115 @@ struct DecodingTests {
         #expect(!ImageDecoder.isAnimated(url: still))
     }
 
+    private func photo(_ name: String, in tree: TempTree, width: Int = 3000, height: Int = 2000) throws -> ImageItem {
+        let url = tree.root.appendingPathComponent(name)
+        try writeImage(url, type: "public.jpeg", width: width, height: height)
+        return ImageItem(url: url, modifiedAt: Date(timeIntervalSince1970: 0), fileSize: 0)
+    }
+
     @Test func aBiggerCachedDecodeServesSmallerRequests() async throws {
         let tree = try TempTree()
-        let url = tree.root.appendingPathComponent("photo.jpg")
-        try writeImage(url, type: "public.jpeg", width: 4000, height: 3000)
-        let photo = ImageItem(url: url, modifiedAt: Date(), fileSize: 0)
+        let photo = try photo("photo.jpg", in: tree)
         let cache = FullImageCache()
+        let big = DecodeBox(width: 2048, height: 1536)
 
-        #expect(cache.cached(for: photo, cap: 2048) == nil)
-        let decoded = try #require(await cache.image(for: photo, cap: 3072))
-        #expect(decoded.pixelLongestSide == 3072)
-        let reused = cache.cached(for: photo, cap: 2048)
-        #expect(reused === decoded)
-        #expect(cache.cached(for: photo, cap: 3584) == nil)
-        #expect(cache.largestCached(for: photo) === decoded)
+        #expect(cache.cached(for: photo, box: box) == nil)
+        let decoded = try #require(await cache.image(for: photo, box: big))
+        #expect(decoded.image.pixelLongestSide == 2048)
+        #expect(cache.cached(for: photo, box: box)?.image === decoded.image)
+        #expect(cache.cached(for: photo, box: DecodeBox(width: 2560, height: 2048)) == nil)
+        #expect(cache.largestCached(for: photo) === decoded.image)
+    }
+
+    @Test func evictsTheLeastRecentlyUsedPhoto() async throws {
+        let tree = try TempTree()
+        let photos = try (0..<3).map { try photo("\($0).jpg", in: tree) }
+        let cache = FullImageCache(countLimit: 2)
+        // Held, or the system could discard them while the test runs.
+        var held: [DisplayImage?] = []
+        for photo in photos.prefix(2) { held.append(await cache.image(for: photo, box: box)) }
+        _ = cache.cached(for: photos[0], box: box)
+        held.append(await cache.image(for: photos[2], box: box))
+        #expect(photos.map { cache.cached(for: $0, box: box) != nil } == [true, false, true])
+        withExtendedLifetime(held) {}
+    }
+
+    @Test func discardedPixelsAreAMissUnlessInUse() async throws {
+        let tree = try TempTree()
+        let photos = try (0..<2).map { try photo("\($0).jpg", in: tree) }
+        let cache = FullImageCache()
+        let shown = try #require(await cache.image(for: photos[0], box: box))
+        var other = await cache.image(for: photos[1], box: box)
+        #expect(cache.cachedCost(for: photos[1], box: box) != nil)
+        #expect(other != nil)
+        other = nil
+
+        cache.purgeForTesting()
+        #expect(cache.cached(for: photos[0], box: box)?.image === shown.image)
+        #expect(cache.cached(for: photos[1], box: box) == nil)
+        #expect(cache.lastPurge != nil)
+        // Decoded again, not served as an empty bitmap.
+        #expect(await cache.image(for: photos[1], box: box) != nil)
+    }
+
+    @Test func purgeableCopiesKeepTheirPixels() throws {
+        let tree = try TempTree()
+        let photo = try photo("photo.jpg", in: tree, width: 301, height: 200)
+        let source = try #require(ImageDecoder.decode(url: photo.url)).image
+        let bitmap = try #require(PurgeableBitmap(copying: source))
+        // Twice, so the second image comes back out of volatile memory, unless
+        // the system has discarded it by then.
+        for pass in 0..<2 {
+            try autoreleasepool {
+                let made = bitmap.makeImage()
+                if pass == 1, made == nil { return }
+                let image = try #require(made)
+                let cg = try #require(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+                #expect(cg.colorSpace == source.colorSpace)
+                let copy = NSBitmapImageRep(cgImage: cg), original = NSBitmapImageRep(cgImage: source)
+                for (x, y) in [(0, 0), (300, 199), (150, 100)] {
+                    #expect(copy.colorAt(x: x, y: y) == original.colorAt(x: x, y: y))
+                }
+            }
+        }
+    }
+
+    /// Prefetches around the middle of nine photos and returns those in memory
+    /// afterwards, before and after the system takes back all volatile memory.
+    @MainActor private func prefetched(
+        window: Int, core: Int, reducedCore: Int, level: MemoryPressure.Level
+    ) async throws -> (before: Set<Int>, afterPurge: Set<Int>) {
+        let tree = try TempTree()
+        let photos = try (0..<9).map { try photo("\($0).jpg", in: tree) }
+        let cache = FullImageCache()
+        let one = 1536 * 1024 * 4
+        let prefetcher = DisplayPrefetcher(
+            cache: cache,
+            limits: .init(window: window * one, core: core * one, reducedCore: reducedCore * one),
+            fixedLevel: level
+        )
+        // The viewer holds the photo it shows.
+        let shown = await cache.image(for: photos[4], box: box)
+        prefetcher.update(items: photos, index: 4, box: box)
+        func loaded() -> Set<Int> {
+            Set(photos.indices.filter { cache.cachedCost(for: photos[$0], box: box) != nil })
+        }
+        try await Task.sleep(for: .seconds(2))
+        let before = loaded()
+        cache.purgeForTesting()
+        return withExtendedLifetime((shown, prefetcher)) { (before, loaded()) }
+    }
+
+    @Test @MainActor func theCoreSurvivesMemoryPressure() async throws {
+        let result = try await prefetched(window: 9, core: 9, reducedCore: 5, level: .warning)
+        #expect(result.afterPurge.isSuperset(of: [2, 3, 4, 5, 6]))
+        // Nothing is prefetched far beyond what can be held.
+        #expect(!result.before.contains(0) && !result.before.contains(8))
+    }
+
+    @Test @MainActor func criticalPressureLeavesTheDirectNeighbours() async throws {
+        let result = try await prefetched(window: 9, core: 9, reducedCore: 9, level: .critical)
+        #expect(result.afterPurge == [3, 4, 5])
     }
 
     @Test func concurrentThumbnailRequestsShareOneResult() async throws {

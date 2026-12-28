@@ -221,6 +221,8 @@ final class AppModel {
 
     private var zoomRequestCount = 0
     private let prefetcher = Prefetcher()
+    /// Decodes the photos around the one in the viewer.
+    @ObservationIgnored let displayPrefetcher = DisplayPrefetcher()
     /// Lets a held arrow key move on only when the photo is fully shown.
     @ObservationIgnored let keyStepper = HeldKeyStepper()
     private var scanGeneration = 0
@@ -825,6 +827,7 @@ final class AppModel {
         // A dropped file's explicit selection wins over the remembered one.
         if pendingSelection == nil { pendingSelection = rememberedSelections[url.path] }
         prefetcher.cancelAll()
+        displayPrefetcher.cancelAll()
         revealInSidebar(url)
         startMonitoring(url)
         rescan()
@@ -865,6 +868,7 @@ final class AppModel {
         selection = nil
         reloadGridFolders()
         prefetcher.cancelAll()
+        displayPrefetcher.cancelAll()
         folderWatcher = nil
     }
 
@@ -938,6 +942,7 @@ final class AppModel {
         selection = nil
         reloadGridFolders()
         prefetcher.cancelAll()
+        displayPrefetcher.cancelAll()
         loadPhotos(album, keeping: rememberedSelections[album.id])
     }
 
@@ -1106,9 +1111,11 @@ final class AppModel {
                 // Decoded straight from the file, bypassing the viewer cache: a
                 // one-off native decode shouldn't evict what's being browsed.
                 let image = await Task.detached(priority: .userInitiated) {
-                    ImageDecoder.decode(url: url)
+                    ImageDecoder.decode(url: url)?.image
                 }.value
-                if let image { objects.append(image) }
+                if let image {
+                    objects.append(NSImage(cgImage: image, size: CGSize(width: image.width, height: image.height)))
+                }
             }
             guard !objects.isEmpty else { return }
             let pb = NSPasteboard.general

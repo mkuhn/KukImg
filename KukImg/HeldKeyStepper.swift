@@ -14,6 +14,7 @@ final class HeldKeyStepper {
     /// Canvases on screen (briefly two while fullscreen opens or closes).
     /// Without one there is no photo to wait for.
     private var canvasCount = 0
+    var hasCanvas: Bool { canvasCount > 0 }
 
     func canvasAppeared() { canvasCount += 1 }
     func canvasDisappeared() { canvasCount -= 1 }
