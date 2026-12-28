@@ -87,3 +87,16 @@ struct ConversionRegressionTests {
         #expect(folder.names == ["broken.jpg"])
     }
 }
+
+@MainActor
+struct ConversionOrientationTests {
+    @Test(arguments: ConversionFormat.available)
+    func rotatedPhotosStayUpright(format: ConversionFormat) throws {
+        let folder = try ImageFolder()
+        let photo = try folder.image("a.jpg", width: 60, height: 40, properties: [kCGImagePropertyOrientation: 6])
+        let output = try ImageConverter.convert(photo.url, options: ConversionOptions(format: format))
+        let result = MetadataReader.read(url: output)
+        #expect(result.pixelWidth == 40)
+        #expect(result.pixelHeight == 60)
+    }
+}

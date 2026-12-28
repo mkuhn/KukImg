@@ -46,6 +46,9 @@ nonisolated enum ConversionFormat: String, CaseIterable, Identifiable, Sendable 
     var supportsQuality: Bool { self == .jpeg || self == .heic }
     var supportsAlpha: Bool { self == .png || self == .tiff || self == .webp || self == .gif }
 
+    /// Without an orientation tag the pixels themselves have to be turned.
+    var storesOrientation: Bool { self != .gif && self != .webp }
+
     /// Only the formats this macOS build can actually *write* — ImageIO's
     /// encoder list differs between releases, so it is queried at runtime.
     static let available: [ConversionFormat] = {
@@ -116,7 +119,10 @@ nonisolated enum ImageConverter {
             destinationProperties[kCGImageDestinationLossyCompressionQuality] = options.quality
         }
 
-        if options.maxPixelSize == nil && !needsFlattening {
+        let orientation = properties?[kCGImagePropertyOrientation] as? Int ?? 1
+        let needsTurning = orientation != 1 && !options.format.storesOrientation
+
+        if options.maxPixelSize == nil && !needsFlattening && !needsTurning {
             // Straight re-encode: this carries EXIF/GPS/ICC across for free.
             CGImageDestinationAddImageFromSource(
                 destination, imageSource, 0, destinationProperties as CFDictionary
