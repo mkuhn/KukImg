@@ -195,3 +195,22 @@ struct ScanRegressionTests {
         #expect(model.flag(for: photo) == nil)
     }
 }
+
+@MainActor
+struct RememberedSelectionTests {
+    @Test func anEmptiedFolderIsEmpty() async throws {
+        let first = try ImageFolder(), second = try ImageFolder()
+        let photo = try first.image("a.jpg")
+        _ = try second.image("b.jpg")
+        let model = AppModel()
+        for folder in [first, second] {
+            model.display(folder: folder.url)
+            try await waitUntil { !model.isLoading }
+            #expect(model.items.count == 1)
+        }
+        try FileManager.default.removeItem(at: photo.url)
+        model.display(folder: first.url)
+        try await waitUntil { !model.isLoading }
+        #expect(model.items.isEmpty)
+    }
+}

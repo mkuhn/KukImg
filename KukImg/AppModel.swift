@@ -1053,7 +1053,10 @@ final class AppModel {
     /// Rescans the current folder off the main thread. Keeps the current
     /// selection when the file still exists (used by the folder watcher).
     func rescan() {
-        guard let url = folder else { return }
+        guard let url = folder else {
+            pendingSelection = nil
+            return
+        }
         scanGeneration += 1
         let generation = scanGeneration
         let order = sortOrder
@@ -1080,8 +1083,11 @@ final class AppModel {
     private func applyScanResult(_ sorted: [ImageItem], flags scannedFlags: [URL: ImageFlag], order: SortOrder) {
         var result = sorted
         // The folder may be unreadable while the opened file itself is not —
-        // if the folder scan came back empty, still show the dropped file.
-        if let pending = pendingSelection, result.isEmpty {
+        // if the folder scan came back empty, still show the dropped file. A
+        // remembered selection may be gone or belong to another folder.
+        if let pending = pendingSelection, result.isEmpty,
+           pending.deletingLastPathComponent().path == folder?.path,
+           FileManager.default.fileExists(atPath: pending.path) {
             let values = try? pending.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .tagNamesKey])
             result = [ImageItem(
                 url: pending,
