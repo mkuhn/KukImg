@@ -214,3 +214,21 @@ struct RememberedSelectionTests {
         #expect(model.items.isEmpty)
     }
 }
+
+@MainActor
+struct PhotosCacheTests {
+    @Test func trimmingSparesRunningExports() throws {
+        let folder = try ImageFolder()
+        let fm = FileManager.default
+        for (name, age) in [("running", 0.0), ("abandoned", 86_400.0)] {
+            let export = folder.url.appendingPathComponent(name, isDirectory: true)
+            try fm.createDirectory(at: export, withIntermediateDirectories: true)
+            let partial = export.appendingPathComponent(".partial-1")
+            try Data([0]).write(to: partial)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -age)], ofItemAtPath: partial.path)
+        }
+        PhotosMaterializer.trimCache(in: folder.url, maxBytes: 0)
+        #expect(fm.fileExists(atPath: folder.url.appendingPathComponent("running/.partial-1").path))
+        #expect(!fm.fileExists(atPath: folder.url.appendingPathComponent("abandoned/.partial-1").path))
+    }
+}

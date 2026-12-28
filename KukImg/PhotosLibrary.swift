@@ -448,12 +448,15 @@ actor PhotosMaterializer {
         return url
     }
 
+    /// How long an unfinished export may go without growing.
+    nonisolated private static let partialLifetime: TimeInterval = 60 * 60
+
     /// Drops the least recently used exports once the cache grows past `maxBytes`.
-    nonisolated static func trimCache(maxBytes: Int64 = 2 * 1024 * 1024 * 1024) {
+    nonisolated static func trimCache(in root: URL = cacheRoot, maxBytes: Int64 = 2 * 1024 * 1024 * 1024) {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isDirectoryKey, .totalFileAllocatedSizeKey, .contentAccessDateKey]
         guard let entries = try? fm.contentsOfDirectory(
-            at: cacheRoot, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
+            at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
         ) else { return }
 
         var folders: [(url: URL, size: Int64, accessed: Date)] = []
@@ -462,10 +465,18 @@ actor PhotosMaterializer {
             guard let files = try? fm.contentsOfDirectory(
                 at: folder, includingPropertiesForKeys: keys, options: []
             ) else { continue }
-            // Leftovers of exports interrupted by quitting.
+            // Leftovers of exports interrupted by quitting. A recent one may
+            // still be downloading, so its folder is left alone altogether.
+            var isExporting = false
             for file in files where file.lastPathComponent.hasPrefix(".partial-") {
-                try? fm.removeItem(at: file)
+                let changed = (try? fm.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+                if let changed, changed.timeIntervalSinceNow > -partialLifetime {
+                    isExporting = true
+                } else {
+                    try? fm.removeItem(at: file)
+                }
             }
+            if isExporting { continue }
             var size: Int64 = 0
             var accessed = Date.distantPast
             for file in files {
