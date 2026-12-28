@@ -366,7 +366,8 @@ struct FullscreenView: View {
                     }
                 }
             }
-            self.isPlaying = false
+            // Cancelled means stopped, or replaced by a new timer that plays on.
+            if !Task.isCancelled { self.isPlaying = false }
         }
     }
 
