@@ -170,3 +170,28 @@ struct RenameRegressionTests {
         #expect(try content("b.jpg", in: folder) == "b.jpg")
     }
 }
+
+@MainActor
+struct ScanRegressionTests {
+    @Test func flagsSetDuringAScanStay() async throws {
+        let folder = try ImageFolder()
+        _ = try folder.image("a.jpg")
+        let model = AppModel()
+        model.display(folder: folder.url)
+        try await waitUntil { !model.isLoading }
+        let photo = try #require(model.items.first)
+
+        _ = try folder.image("b.jpg")
+        model.rescan()
+        model.setFlag(.reject, for: [photo])
+        // As if the scan had read the file before it was tagged.
+        FinderTags.write(nil, to: photo.url)
+        try await waitUntil { model.items.count == 2 }
+        #expect(model.flag(for: photo) == .reject)
+
+        // The next scan trusts the disk again.
+        model.rescan()
+        try await waitUntil { model.flag(for: photo) == nil }
+        #expect(model.flag(for: photo) == nil)
+    }
+}

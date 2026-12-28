@@ -243,6 +243,8 @@ final class AppModel {
     /// Files whose tags are being written in the background; a scan that read
     /// them mid-write must not overwrite the in-memory flag.
     private var flagWritesInFlight: Set<URL> = []
+    /// Files flagged since the current scan began; it may have read the old tags.
+    private var flaggedDuringScan: Set<URL> = []
     /// Photos assets whose heart is being changed, with the number of pending
     /// changes. Until those are done, the in-memory flag is the current one.
     private var assetFlagWrites: [String: Int] = [:]
@@ -1057,6 +1059,7 @@ final class AppModel {
         let order = sortOrder
         let recursive = includeSubfolders
         if items.isEmpty { isLoading = true }
+        flaggedDuringScan = []
         reloadGridFolders()
 
         // Cancel the previous walk — switching away from a huge tree should
@@ -1088,9 +1091,9 @@ final class AppModel {
         }
 
         // Tags on disk are the source of truth, except for files whose new tag
-        // is still being written.
+        // is still being written or was set while the scan ran.
         var updated = flags
-        for item in result where !flagWritesInFlight.contains(item.url) {
+        for item in result where !flagWritesInFlight.contains(item.url) && !flaggedDuringScan.contains(item.url) {
             updated[item.url] = scannedFlags[item.url]
         }
         if updated != flags { flags = updated }
@@ -1434,6 +1437,7 @@ final class AppModel {
 
         let files = targets.filter { !$0.isAsset }.map(\.url)
         guard !files.isEmpty else { return }
+        flaggedDuringScan.formUnion(files)
         // A few tags are microseconds of work; thousands go to the background.
         // A read-only volume simply keeps the flag for this session.
         if files.count <= 64 {
@@ -1446,6 +1450,8 @@ final class AppModel {
                 for url in files { FinderTags.write(flag, to: url) }
             }.value
             flagWritesInFlight.subtract(files)
+            // A scan that began meanwhile may have read the old tags.
+            flaggedDuringScan.formUnion(files)
         }
     }
 
