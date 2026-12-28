@@ -20,6 +20,8 @@ xcodebuild test -project KukImg.xcodeproj -scheme KukImg -destination 'platform=
 
 There is no linter or formatter configured.
 
+When done with a change to the app, make sure the build is current and print the full path of the built `Kuk.app`, so the user can open it.
+
 **Releases publish to the outside world. Do not run them unless explicitly asked.**
 - `scripts/release.sh <version> "<notes>"` does everything: it pushes `main`, builds, signs, creates the GitHub release, commits and pushes `appcast.xml` + `packaging/kuk.rb`, and pushes the Homebrew tap in `../homebrew-tap`.
 - `scripts/make-release.sh <version>` only builds into `dist/`, Sparkle-signs (the EdDSA key is in the login Keychain) and edits `appcast.xml` and `packaging/kuk.rb` locally. It publishes nothing.
