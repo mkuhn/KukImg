@@ -157,7 +157,10 @@ final class AppModel {
     var searchScope: SearchScope = .current { didSet { filterChanged() } }
     /// Results of an "Everywhere" search; while set, the grid shows these
     /// instead of the displayed folder's items.
-    private(set) var searchResults: [ImageItem]?
+    private(set) var searchResults: [ImageItem]? { didSet { flagSummary = nil } }
+    /// What the commands for picked and rejected photos act on: the results of
+    /// an "Everywhere" search while they are shown, else the folder or album.
+    private var cullingItems: [ImageItem] { searchResults ?? items }
     var sortOrder: SortOrder {
         didSet {
             UserDefaults.standard.set(sortOrder.rawValue, forKey: "sortOrder")
@@ -221,7 +224,7 @@ final class AppModel {
     /// Displayed items whose content matches the search ("This Folder").
     @ObservationIgnored private var contentMatches: Set<URL>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
-    /// Whether `items` carry picks / rejects; nil once items or flags change.
+    /// Whether `cullingItems` carry picks / rejects; nil once they or the flags change.
     @ObservationIgnored private var flagSummary: (picked: Bool, rejected: Bool)?
 
     private var zoomRequestCount = 0
@@ -1402,8 +1405,8 @@ final class AppModel {
     /// The menu bar asks on every selection change, so the scan over all items
     /// is cached until the items or the flags change.
     private var currentFlagSummary: (picked: Bool, rejected: Bool) {
-        // Reading both registers the observation dependencies the cache can't.
-        let items = self.items
+        // Reading them registers the observation dependencies the cache can't.
+        let items = cullingItems
         let flags = self.flags
         if let flagSummary { return flagSummary }
         var picked = false
@@ -1495,7 +1498,7 @@ final class AppModel {
     /// progress in the status bar.
     func exportPicked(move: Bool) {
         guard activity == nil else { NSSound.beep(); return }
-        let picked = items.filter { flags[$0.url] == .pick }
+        let picked = cullingItems.filter { flags[$0.url] == .pick }
         let targets = move ? picked.filter { !$0.isAsset } : picked
         guard !targets.isEmpty else { NSSound.beep(); return }
 
@@ -1532,11 +1535,14 @@ final class AppModel {
             }
             activity = nil
             if failed { NSSound.beep() }
-            if move { rescan() }
+            if move {
+                rescan()
+                if searchResults != nil { scheduleSearch() }
+            }
         }
     }
 
-    func trashRejected() { delete(items.filter { flags[$0.url] == .reject }) }
+    func trashRejected() { delete(cullingItems.filter { flags[$0.url] == .reject }) }
 
     // MARK: - Rotation
 
