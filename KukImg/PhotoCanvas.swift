@@ -65,8 +65,9 @@ struct ZoomMath {
 /// 2. otherwise the sharpest grid thumbnail in memory bridges the gap; if there
 ///    is none, the previous photo stays up until a thumbnail is ready, so the
 ///    canvas is never blank between two photos;
-/// 3. after a short debounce (so a held arrow key skims instead of decoding
-///    every photo it passes) the photo is decoded to the viewport's size;
+/// 3. after a short debounce (so quick key taps skim instead of decoding every
+///    photo they pass) the photo is decoded to the viewport's size. A held
+///    arrow key waits for each photo (`HeldKeyStepper`), so it skips the debounce;
 /// 4. the native-resolution decode happens only once zoom needs its pixels.
 struct PhotoCanvas: View {
     @Environment(AppModel.self) private var model
@@ -89,6 +90,8 @@ struct PhotoCanvas: View {
     /// The item the current state belongs to. Trails `item` while a photo that
     /// isn't in memory yet is fetched and the previous one stays on screen.
     @State private var loadedItem: ImageItem?
+    /// The item whose decode failed: there is nothing more to wait for.
+    @State private var failedItem: ImageItem?
     /// Set once loading takes long enough to be worth a spinner.
     @State private var showsSpinner = false
     /// Set when the current zoom outresolves the decode; drives the lazy
@@ -109,7 +112,7 @@ struct PhotoCanvas: View {
     private static let native = CGFloat.greatestFiniteMagnitude
 
     private var isLoading: Bool {
-        loadedItem != item || (fullImage == nil && animatedURL == nil)
+        loadedItem != item || (fullImage == nil && animatedURL == nil && failedItem != item)
     }
 
     var body: some View {
@@ -146,6 +149,13 @@ struct PhotoCanvas: View {
         .onChange(of: item, initial: true) { _, new in
             showFromMemory(new, cap: tier)
         }
+        // Fires in the update that puts the finished photo on screen, so the
+        // next key repeat is handled only after it was drawn.
+        .onChange(of: isLoading ? nil : item, initial: true) { _, shown in
+            model.keyStepper.shownItem = shown
+        }
+        .onAppear { model.keyStepper.canvasAppeared() }
+        .onDisappear { model.keyStepper.canvasDisappeared() }
         .task(id: SpinnerKey(item: item, isLoading: isLoading)) {
             showsSpinner = false
             guard isLoading else { return }
@@ -191,6 +201,7 @@ struct PhotoCanvas: View {
         animationChecked = false
         decodedLongest = 0
         nativeRequest = nil
+        failedItem = nil
         pixelSize = ImageLoading.cachedMetadata(for: target).flatMap(Self.pixelSize(from:))
     }
 
@@ -232,7 +243,7 @@ struct PhotoCanvas: View {
         guard cap > 0 else { return }
 
         let needsDecode = !isResolved(cap)
-        if needsDecode {
+        if needsDecode, !model.keyStepper.isHolding {
             // 3. Debounce, then decode at viewport size.
             try? await Task.sleep(for: ImageLoading.settleDelay)
             guard !Task.isCancelled else { return }
@@ -253,8 +264,12 @@ struct PhotoCanvas: View {
             }
         }
         if needsDecode {
-            guard let img = await ImageLoading.displayImage(for: target, cap: cap),
-                  !Task.isCancelled else { return }
+            let img = await ImageLoading.displayImage(for: target, cap: cap)
+            guard !Task.isCancelled else { return }
+            guard let img else {
+                failedItem = target
+                return
+            }
             show(img, cap: cap)
         }
         // The user may have zoomed in while the decode was running.

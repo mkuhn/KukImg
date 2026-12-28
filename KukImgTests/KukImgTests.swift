@@ -420,6 +420,50 @@ struct FinderTagsTests {
     }
 }
 
+// MARK: - Held arrow keys
+
+@MainActor
+struct HeldKeyStepperTests {
+    @Test func repeatsWaitForThePhoto() {
+        let stepper = HeldKeyStepper()
+        stepper.canvasAppeared()
+        let a = item("a.jpg"), b = item("b.jpg")
+
+        stepper.shownItem = a
+        #expect(stepper.shouldStep(isRepeat: true, from: a, isKeyDown: true))
+        // Now on b, which is still loading: repeats are dropped, not queued.
+        #expect(!stepper.shouldStep(isRepeat: true, from: b, isKeyDown: true))
+        stepper.shownItem = nil
+        #expect(!stepper.shouldStep(isRepeat: true, from: b, isKeyDown: true))
+        stepper.shownItem = b
+        #expect(stepper.shouldStep(isRepeat: true, from: b, isKeyDown: true))
+    }
+
+    @Test func repeatsStopWhenTheKeyIsReleased() {
+        let stepper = HeldKeyStepper()
+        stepper.canvasAppeared()
+        let a = item("a.jpg")
+        stepper.shownItem = a
+        #expect(!stepper.shouldStep(isRepeat: true, from: a, isKeyDown: false))
+    }
+
+    @Test func freshPressesAlwaysMove() {
+        let stepper = HeldKeyStepper()
+        stepper.canvasAppeared()
+        #expect(stepper.shouldStep(isRepeat: false, from: item("a.jpg"), isKeyDown: false))
+        #expect(!stepper.isHolding)
+    }
+
+    @Test func nothingToWaitForWithoutAPhoto() {
+        let stepper = HeldKeyStepper()
+        // No canvas on screen, then a focused folder tile.
+        #expect(stepper.shouldStep(isRepeat: true, from: item("a.jpg"), isKeyDown: true))
+        stepper.canvasAppeared()
+        #expect(stepper.shouldStep(isRepeat: true, from: nil, isKeyDown: true))
+        #expect(stepper.isHolding)
+    }
+}
+
 // MARK: - Decode sizes
 
 @MainActor

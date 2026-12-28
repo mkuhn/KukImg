@@ -67,13 +67,13 @@ struct FullscreenView: View {
             removeEventMonitor()
         }
         // ⌘/⌥ arrows belong to the Go menu (folder navigation).
-        .onKeyPress(keys: [.leftArrow, .upArrow, .pageUp]) { press in
+        .onKeyPress(keys: [.leftArrow, .upArrow, .pageUp], phases: [.down, .repeat]) { press in
             guard !press.modifiers.hasMenuModifier else { return .ignored }
-            return navigate { model.move(by: -1) }
+            return step(press, by: -1)
         }
-        .onKeyPress(keys: [.rightArrow, .downArrow, .pageDown]) { press in
+        .onKeyPress(keys: [.rightArrow, .downArrow, .pageDown], phases: [.down, .repeat]) { press in
             guard !press.modifiers.hasMenuModifier else { return .ignored }
-            return navigate { model.move(by: 1) }
+            return step(press, by: 1)
         }
         .onKeyPress(.home)       { navigate { model.selectFirst() } }
         .onKeyPress(.end)        { navigate { model.selectLast() } }
@@ -251,6 +251,12 @@ struct FullscreenView: View {
     private func flag(_ flag: ImageFlag?) -> KeyPress.Result {
         if let item { model.setFlag(flag, for: [item]) }
         return .handled
+    }
+
+    /// A held key waits for each photo; repeats that come too early do nothing.
+    private func step(_ press: KeyPress, by offset: Int) -> KeyPress.Result {
+        guard model.keyStepper.shouldStep(for: press, from: item) else { return .handled }
+        return navigate { model.move(by: offset) }
     }
 
     /// Manual navigation during a slideshow restarts its timer, so the next

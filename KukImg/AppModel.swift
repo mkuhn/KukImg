@@ -221,6 +221,8 @@ final class AppModel {
 
     private var zoomRequestCount = 0
     private let prefetcher = Prefetcher()
+    /// Lets a held arrow key move on only when the photo is fully shown.
+    @ObservationIgnored let keyStepper = HeldKeyStepper()
     private var scanGeneration = 0
     private var scanTask: Task<Void, Never>?
     /// File to select once the next scan finishes (used when an image is dropped).

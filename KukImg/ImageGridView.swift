@@ -65,21 +65,9 @@ struct ImageGridView: View {
             .focused($focused)
             .onAppear { focused = true }
             // ⌘/⌥ arrows belong to the Go menu (folder navigation).
-            .onKeyPress(.leftArrow, phases: .down)  { press in
+            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
                 guard !press.modifiers.hasMenuModifier else { return .ignored }
-                return horizontal(-1, extend: press.modifiers.contains(.shift))
-            }
-            .onKeyPress(.rightArrow, phases: .down) { press in
-                guard !press.modifiers.hasMenuModifier else { return .ignored }
-                return horizontal(1, extend: press.modifiers.contains(.shift))
-            }
-            .onKeyPress(.upArrow, phases: .down)    { press in
-                guard !press.modifiers.hasMenuModifier else { return .ignored }
-                return vertical(-1, extend: press.modifiers.contains(.shift))
-            }
-            .onKeyPress(.downArrow, phases: .down)  { press in
-                guard !press.modifiers.hasMenuModifier else { return .ignored }
-                return vertical(1, extend: press.modifiers.contains(.shift))
+                return arrow(press)
             }
             .onKeyPress(.home)       { model.selectFirstInGrid(); return .handled }
             .onKeyPress(.end)        { model.selectLastInGrid();  return .handled }
@@ -295,6 +283,19 @@ struct ImageGridView: View {
             model.select(item.id)
         }
         focused = true
+    }
+
+    /// Repeats that come too early count as handled too, or macOS would beep.
+    private func arrow(_ press: KeyPress) -> KeyPress.Result {
+        guard model.keyStepper.shouldStep(for: press, from: model.currentItem) else { return .handled }
+        let extend = press.modifiers.contains(.shift)
+        switch press.key {
+        case .leftArrow:  return horizontal(-1, extend: extend)
+        case .rightArrow: return horizontal(1, extend: extend)
+        case .upArrow:    return vertical(-1, extend: extend)
+        case .downArrow:  return vertical(1, extend: extend)
+        default:          return .ignored
+        }
     }
 
     private func horizontal(_ offset: Int, extend: Bool) -> KeyPress.Result {
