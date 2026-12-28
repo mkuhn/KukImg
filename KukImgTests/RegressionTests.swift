@@ -121,3 +121,52 @@ struct RotationRegressionTests {
         #expect(folder.names == ["a.gif"])
     }
 }
+
+@MainActor
+struct RenameRegressionTests {
+    /// Files whose content is their original name.
+    private func files(_ names: [String], in folder: ImageFolder) throws -> [ImageItem] {
+        try names.map { name in
+            let url = folder.url.appendingPathComponent(name)
+            try Data(name.utf8).write(to: url)
+            return ImageItem(url: url, modifiedAt: Date(), fileSize: 1)
+        }
+    }
+
+    private func content(_ name: String, in folder: ImageFolder) throws -> String {
+        try String(contentsOf: folder.url.appendingPathComponent(name), encoding: .utf8)
+    }
+
+    @Test func blockedRenamesKeepEveryFileVisible() throws {
+        let folder = try ImageFolder()
+        let all = try files(["foo.jpg", "n1.jpg", "n2.jpg", "n3.jpg"], in: folder)
+        // n2 can't become n3, so n1 can't become n2, so foo can't become n1.
+        #expect(AppModel().renameBatch(Array(all.prefix(3)), pattern: "n#", start: 1) == 3)
+        #expect(folder.names == ["foo.jpg", "n1.jpg", "n2.jpg", "n3.jpg"])
+        for name in folder.names { #expect(try content(name, in: folder) == name) }
+    }
+
+    @Test func batchesMayReuseTheirOwnNames() throws {
+        let folder = try ImageFolder()
+        let all = try files(["foo.jpg", "n1.jpg", "n2.jpg"], in: folder)
+        #expect(AppModel().renameBatch(all, pattern: "n#", start: 1) == 0)
+        #expect(folder.names == ["n1.jpg", "n2.jpg", "n3.jpg"])
+        #expect(try content("n1.jpg", in: folder) == "foo.jpg")
+        #expect(try content("n3.jpg", in: folder) == "n2.jpg")
+    }
+
+    @Test func caseCanBeChanged() throws {
+        let folder = try ImageFolder()
+        let all = try files(["photo.jpg", "trip-1.jpg", "trip-2.jpg"], in: folder)
+        #expect(AppModel().rename(all[0], to: "Photo") == nil)
+        #expect(AppModel().renameBatch(Array(all.suffix(2)), pattern: "Trip-#", start: 1) == 0)
+        #expect(folder.names == ["Photo.jpg", "Trip-1.jpg", "Trip-2.jpg"])
+    }
+
+    @Test func otherFilesAreNotOverwritten() throws {
+        let folder = try ImageFolder()
+        let all = try files(["a.jpg", "b.jpg"], in: folder)
+        #expect(AppModel().rename(all[0], to: "b") != nil)
+        #expect(try content("b.jpg", in: folder) == "b.jpg")
+    }
+}

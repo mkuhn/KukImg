@@ -1572,7 +1572,10 @@ final class AppModel {
         let destination = item.url.deletingLastPathComponent()
             .appendingPathComponent(ext.isEmpty ? clean : "\(clean).\(ext)")
         guard destination.path != item.url.path else { return nil }
-        guard !FileManager.default.fileExists(atPath: destination.path) else {
+        // On most disks "photo" and "Photo" are the same file, which isn't in the way.
+        let onlyCaseChanges = destination.path.lowercased() == item.url.path.lowercased()
+            && FileIdentity(destination) == FileIdentity(item.url)
+        guard onlyCaseChanges || !FileManager.default.fileExists(atPath: destination.path) else {
             return String(localized: "A file with this name already exists.")
         }
         do {
@@ -1595,16 +1598,11 @@ final class AppModel {
     func renameBatch(_ targets: [ImageItem], pattern: String, start: Int) -> Int {
         let fm = FileManager.default
         let plan = RenamePattern.plan(targets.map(\.url), pattern: pattern, start: start)
-        let sources = Set(targets.map(\.url.path))
-        var failures = 0
+        let (moves, blocked) = RenamePattern.feasible(plan)
+        var failures = blocked
         var staged: [(temp: URL, original: URL, destination: URL)] = []
 
-        for (source, destination) in plan where destination.path != source.path {
-            // Taken by a file outside this batch: skip rather than overwrite.
-            if fm.fileExists(atPath: destination.path), !sources.contains(destination.path) {
-                failures += 1
-                continue
-            }
+        for (source, destination) in moves {
             let temp = source.deletingLastPathComponent()
                 .appendingPathComponent(".kuk-rename-\(UUID().uuidString)")
             do {
@@ -1621,8 +1619,13 @@ final class AppModel {
                 try fm.moveItem(at: entry.temp, to: entry.destination)
                 renamed.append((entry.original, entry.destination))
             } catch {
-                // Put it back where it came from.
-                try? fm.moveItem(at: entry.temp, to: entry.original)
+                // Put it back where it came from, or next to it if that name
+                // is taken by now: it must not stay hidden.
+                let original = entry.original
+                let free = Self.uniqueDestination(
+                    for: original.lastPathComponent, in: original.deletingLastPathComponent()
+                )
+                try? fm.moveItem(at: entry.temp, to: free)
                 failures += 1
             }
         }
@@ -1716,6 +1719,24 @@ nonisolated enum RenamePattern {
         }
     }
 
+    /// The renames that can all be carried out, and how many can't because the
+    /// new name is taken by a file that stays. A file that can't be renamed
+    /// stays too, which may block others in turn.
+    static func feasible(
+        _ plan: [(source: URL, destination: URL)]
+    ) -> (moves: [(source: URL, destination: URL)], blocked: Int) {
+        let wanted = plan.filter { $0.source.path != $0.destination.path }
+        var moves = wanted
+        while true {
+            let leaving = Set(moves.compactMap { FileIdentity($0.source) })
+            let possible = moves.filter { move in
+                FileIdentity(move.destination).map(leaving.contains) ?? true
+            }
+            if possible.count == moves.count { return (moves, wanted.count - moves.count) }
+            moves = possible
+        }
+    }
+
     /// The longest run of "#" (the first one on ties).
     private static func longestHashRun(in chars: [Character]) -> Range<Int>? {
         var best: Range<Int>?
@@ -1728,6 +1749,20 @@ nonisolated enum RenamePattern {
             index = end
         }
         return best
+    }
+}
+
+/// Tells whether two paths lead to the same file, whatever their spelling.
+/// Nil when there is no file.
+nonisolated struct FileIdentity: Hashable {
+    private let device: dev_t
+    private let inode: ino_t
+
+    init?(_ url: URL) {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
     }
 }
 
