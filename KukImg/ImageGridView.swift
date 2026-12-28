@@ -64,6 +64,11 @@ struct ImageGridView: View {
             .focusEffectDisabled()
             .focused($focused)
             .onAppear { focused = true }
+            // Focus doesn't come back by itself: the closed viewer would keep
+            // handling the keys.
+            .onChange(of: model.isFullscreen) { _, isFullscreen in
+                if !isFullscreen { focused = true }
+            }
             // ⌘/⌥ arrows belong to the Go menu (folder navigation).
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
                 guard !press.modifiers.hasMenuModifier else { return .ignored }

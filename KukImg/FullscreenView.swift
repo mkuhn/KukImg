@@ -66,6 +66,8 @@ struct FullscreenView: View {
             hideChromeTask?.cancel()
             removeEventMonitor()
         }
+        // Key handlers can run with an outdated copy of this view, so they read
+        // the photo from the model: `item` may still be an earlier one.
         // ⌘/⌥ arrows belong to the Go menu (folder navigation).
         .onKeyPress(keys: [.leftArrow, .upArrow, .pageUp], phases: [.down, .repeat]) { press in
             guard !press.modifiers.hasMenuModifier else { return .ignored }
@@ -84,7 +86,7 @@ struct FullscreenView: View {
         .onKeyPress("u")         { flag(nil) }
         // Only the image on screen — never a wider selection made in the grid.
         .onKeyPress(.delete) {
-            if let item { model.delete([item]) }
+            if let current = model.currentItem { model.delete([current]) }
             return .handled
         }
         .onChange(of: model.zoomRequest) { _, request in
@@ -249,13 +251,13 @@ struct FullscreenView: View {
     // MARK: - Navigation
 
     private func flag(_ flag: ImageFlag?) -> KeyPress.Result {
-        if let item { model.setFlag(flag, for: [item]) }
+        if let current = model.currentItem { model.setFlag(flag, for: [current]) }
         return .handled
     }
 
     /// A held key waits for each photo; repeats that come too early do nothing.
     private func step(_ press: KeyPress, by offset: Int) -> KeyPress.Result {
-        guard model.keyStepper.shouldStep(for: press, from: item) else { return .handled }
+        guard model.keyStepper.shouldStep(for: press, from: model.currentItem) else { return .handled }
         return navigate { model.move(by: offset) }
     }
 
