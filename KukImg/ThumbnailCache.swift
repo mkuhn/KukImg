@@ -1,6 +1,7 @@
 import AppKit
 import QuickLookThumbnailing
 import ImageIO
+import os
 import UniformTypeIdentifiers
 
 /// Memory cache for thumbnails of both origins: files go through QuickLook
@@ -138,8 +139,13 @@ actor ThumbnailCache {
     /// Seconds until ImageIO takes over from an unresponsive QuickLook.
     private nonisolated static let quickLookTimeout = 10.0
 
+    /// Shared by all caches, as they all depend on the same system service.
+    private nonisolated static let quickLookHealth = OSAllocatedUnfairLock(initialState: QuickLookHealth())
+
     /// `size` is in points: QuickLook multiplies it by `scale`.
     private nonisolated static func quickLook(url: URL, pointSize: CGFloat, scale: CGFloat) async -> NSImage? {
+        let started = ContinuousClock.now
+        guard quickLookHealth.withLock({ $0.shouldAsk(at: started) }) else { return nil }
         let request = QLThumbnailGenerator.Request(
             fileAt: url,
             size: CGSize(width: pointSize, height: pointSize),
@@ -149,18 +155,26 @@ actor ThumbnailCache {
         // QLThumbnailGenerator is thread-safe, its requests just aren't
         // annotated Sendable.
         let box = UncheckedSendable(request)
+        let answer = FirstAnswer()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { cont in
-                let answer = FirstAnswer(cont)
-                QLThumbnailGenerator.shared.generateBestRepresentation(for: box.value) { rep, _ in
+                guard answer.deliver(to: cont) else { return }  // cancelled already
+                QLThumbnailGenerator.shared.generateBestRepresentation(for: box.value) { rep, error in
+                    // A cancelled request says nothing about QuickLook.
+                    if (error as? QLThumbnailError)?.code != .requestCancelled {
+                        quickLookHealth.withLock { $0.answered(at: .now) }
+                    }
                     answer.give(rep?.nsImage)
                 }
                 // QuickLook works in another process, which may never answer.
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + quickLookTimeout) {
-                    if answer.give(nil) { QLThumbnailGenerator.shared.cancel(box.value) }
+                    guard answer.give(nil) else { return }
+                    quickLookHealth.withLock { $0.timedOut(startedAt: started, now: .now) }
+                    QLThumbnailGenerator.shared.cancel(box.value)
                 }
             }
         } onCancel: {
+            answer.give(nil)
             QLThumbnailGenerator.shared.cancel(box.value)
         }
     }
@@ -176,22 +190,65 @@ actor ThumbnailCache {
     }
 }
 
-/// Resumes a continuation with the first answer and ignores later ones.
+/// Decides whether QuickLook is worth asking. Once a request times out and no
+/// other request was answered in the meantime, QuickLook counts as stuck: only
+/// one request per `retryInterval` still goes there, until one is answered.
+nonisolated struct QuickLookHealth {
+    static let retryInterval = Duration.seconds(60)
+
+    private var lastAnswer: ContinuousClock.Instant?
+    /// Set while QuickLook is stuck.
+    private var nextTry: ContinuousClock.Instant?
+
+    mutating func shouldAsk(at now: ContinuousClock.Instant) -> Bool {
+        guard let nextTry else { return true }
+        guard now >= nextTry else { return false }
+        self.nextTry = now + Self.retryInterval
+        return true
+    }
+
+    mutating func answered(at now: ContinuousClock.Instant) {
+        lastAnswer = now
+        nextTry = nil
+    }
+
+    mutating func timedOut(startedAt: ContinuousClock.Instant, now: ContinuousClock.Instant) {
+        // Others were answered, so this one was just slow or far back in the queue.
+        if let lastAnswer, lastAnswer >= startedAt { return }
+        nextTry = now + Self.retryInterval
+    }
+}
+
+/// Resumes a continuation with the first answer and ignores later ones. The
+/// answer may arrive before the continuation does.
 nonisolated private final class FirstAnswer: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<NSImage?, Never>?
+    private var isAnswered = false
+    private var image: NSImage?
 
-    init(_ continuation: CheckedContinuation<NSImage?, Never>) { self.continuation = continuation }
+    /// False when the answer was already there.
+    func deliver(to cont: CheckedContinuation<NSImage?, Never>) -> Bool {
+        let early = lock.withLock {
+            if !isAnswered { continuation = cont }
+            return isAnswered
+        }
+        if early { cont.resume(returning: image) }
+        return !early
+    }
 
     /// False when there was an answer before.
     @discardableResult
     func give(_ image: NSImage?) -> Bool {
-        let pending = lock.withLock {
+        let (isFirst, pending) = lock.withLock {
+            if isAnswered { return (false, nil as CheckedContinuation<NSImage?, Never>?) }
+            isAnswered = true
             defer { continuation = nil }
-            return continuation
+            if continuation == nil { self.image = image }
+            return (true, continuation)
         }
         pending?.resume(returning: image)
-        return pending != nil
+        return isFirst
     }
 }
 

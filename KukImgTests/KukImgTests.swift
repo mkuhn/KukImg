@@ -815,6 +815,33 @@ struct DecodingTests {
         #expect(image === b)
         #expect(cache.bestCached(for: photo, scale: 2) === image)
     }
+
+    @Test func stuckQuickLookIsAskedOncePerInterval() {
+        let start = ContinuousClock.now
+        let retry = start + .seconds(10) + QuickLookHealth.retryInterval
+        var health = QuickLookHealth()
+        let whenHealthy = health.shouldAsk(at: start)
+        health.timedOut(startedAt: start, now: start + .seconds(10))
+        let whenStuck = health.shouldAsk(at: start + .seconds(11))
+        let firstRetry = health.shouldAsk(at: retry)
+        let secondRetry = health.shouldAsk(at: retry + .seconds(1))
+        health.answered(at: retry + .seconds(2))
+        let afterAnswer = health.shouldAsk(at: retry + .seconds(3))
+        #expect(whenHealthy)
+        #expect(!whenStuck)
+        #expect(firstRetry)
+        #expect(!secondRetry)  // one try at a time
+        #expect(afterAnswer)
+    }
+
+    @Test func slowRequestDoesNotMakeQuickLookStuck() {
+        let start = ContinuousClock.now
+        var health = QuickLookHealth()
+        health.answered(at: start + .seconds(5))
+        health.timedOut(startedAt: start, now: start + .seconds(10))
+        let asks = health.shouldAsk(at: start + .seconds(11))
+        #expect(asks)
+    }
 }
 
 // MARK: - Folder watching
