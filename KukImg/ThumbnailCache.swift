@@ -22,12 +22,18 @@ actor ThumbnailCache {
         buckets.first { $0 >= pointSize } ?? buckets[buckets.count - 1]
     }
 
+    /// Bytes of grid thumbnails to keep: 1/32 of the RAM, within bounds.
+    nonisolated static func gridCostLimit(physicalMemory: UInt64) -> Int {
+        let megabyte = 1024 * 1024
+        return min(1024 * megabyte, max(256 * megabyte, Int(physicalMemory / 32)))
+    }
+
     /// Grid thumbnails (buckets ≤ 512). NSCache is thread-safe, so `bestCached`
     /// can read both caches synchronously, without hopping to the actor.
     private nonisolated(unsafe) let thumbs: NSCache<NSString, NSImage> = {
         let c = NSCache<NSString, NSImage>()
         c.countLimit = 6000
-        c.totalCostLimit = 256 * 1024 * 1024
+        c.totalCostLimit = ThumbnailCache.gridCostLimit(physicalMemory: ProcessInfo.processInfo.physicalMemory)
         return c
     }()
 
@@ -92,6 +98,13 @@ actor ThumbnailCache {
         } onCancel: {
             Task { await self.release(key: key, id: id) }
         }
+    }
+
+    /// The thumbnail `thumbnail(for:pointSize:scale:)` would return, if it is
+    /// already in memory.
+    nonisolated func cached(for item: ImageItem, pointSize: CGFloat, scale: CGFloat) -> NSImage? {
+        let bucket = Self.bucket(for: pointSize)
+        return cache(for: bucket).object(forKey: Self.key(item, bucket: bucket, scale: scale) as NSString)
     }
 
     /// The largest thumbnail of this item already in memory, if any. Lets the

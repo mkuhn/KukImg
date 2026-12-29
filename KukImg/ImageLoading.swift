@@ -15,6 +15,11 @@ nonisolated enum ImageLoading {
         await ThumbnailCache.shared.thumbnail(for: item, pointSize: pointSize, scale: scale)
     }
 
+    /// The grid-style thumbnail if it is already in memory, without any work.
+    static func cachedThumbnail(for item: ImageItem, pointSize: CGFloat, scale: CGFloat) -> NSImage? {
+        ThumbnailCache.shared.cached(for: item, pointSize: pointSize, scale: scale)
+    }
+
     /// The sharpest thumbnail of the item already in memory, without any work.
     static func cachedThumbnail(for item: ImageItem, scale: CGFloat) -> NSImage? {
         ThumbnailCache.shared.bestCached(for: item, scale: scale)

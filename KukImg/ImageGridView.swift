@@ -368,6 +368,11 @@ struct ThumbnailCell: View {
     @Environment(\.displayScale) private var scale
 
     private var bucket: CGFloat { ThumbnailCache.bucket(for: size) }
+    /// A cell scrolled back into view starts without `image`; what is still in
+    /// memory shows right away instead of a placeholder.
+    private var shownImage: NSImage? {
+        image ?? ImageLoading.cachedThumbnail(for: item, pointSize: bucket, scale: scale)
+    }
     private var showsCheckbox: Bool { selectMode || marked || hovering }
 
     var body: some View {
@@ -398,7 +403,7 @@ struct ThumbnailCell: View {
         ZStack {
             RoundedRectangle(cornerRadius: 6)
                 .fill(.quaternary)
-            if let image {
+            if let image = shownImage {
                 Image(nsImage: image)
                     .resizable()
                     .interpolation(.medium)

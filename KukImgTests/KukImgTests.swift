@@ -556,6 +556,13 @@ struct DecodeBoxTests {
         #expect(ThumbnailCache.bucket(for: 5000) == 1024)
     }
 
+    @Test func thumbnailCacheGrowsWithTheMemory() {
+        let gigabyte: UInt64 = 1024 * 1024 * 1024
+        #expect(ThumbnailCache.gridCostLimit(physicalMemory: 4 * gigabyte) == 256 * 1024 * 1024)
+        #expect(ThumbnailCache.gridCostLimit(physicalMemory: 24 * gigabyte) == 768 * 1024 * 1024)
+        #expect(ThumbnailCache.gridCostLimit(physicalMemory: 128 * gigabyte) == 1024 * 1024 * 1024)
+    }
+
     @Test func zoomMath() {
         let math = ZoomMath(
             containerSize: CGSize(width: 500, height: 500),
@@ -843,6 +850,8 @@ struct DecodingTests {
         let image = try #require(a)
         #expect(image === b)
         #expect(cache.bestCached(for: photo, scale: 2) === image)
+        #expect(cache.cached(for: photo, pointSize: 200, scale: 2) === image)
+        #expect(cache.cached(for: photo, pointSize: 100, scale: 2) == nil)  // other bucket
     }
 
     @Test func stuckQuickLookIsAskedOncePerInterval() {
