@@ -81,10 +81,11 @@ struct ContentView: View {
         }
     }
 
-    /// Attached to the detail column, which keeps these buttons out of the
-    /// toolbar section above the grid.
+    /// Everything that concerns the thumbnail list. Attached to the grid column,
+    /// so it sits in the toolbar section above the grid. The slider comes last:
+    /// in a narrow column it is the first to go into the overflow menu.
     @ToolbarContentBuilder
-    private var detailToolbar: some ToolbarContent {
+    private var gridToolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 Picker("Sort By", selection: sortBinding) {
@@ -110,18 +111,34 @@ struct ContentView: View {
             } label: {
                 Label("View", systemImage: "arrow.up.arrow.down")
             }
+            // Saves width; the section can be as narrow as the grid.
+            .menuIndicator(.hidden)
+            .help("View")
         }
-        // Neither this nor the Fullscreen button does anything in the viewer;
-        // leaving them out makes room for the zoom controls.
-        if !model.isFullscreen {
-            ToolbarItem(placement: .primaryAction) {
-                Toggle(isOn: selectModeBinding) {
-                    Label("Select", systemImage: "checkmark.circle")
-                }
-                .help("Select multiple images")
-                .disabled(model.visibleItems.isEmpty)
+        ToolbarItem(placement: .primaryAction) {
+            Toggle(isOn: selectModeBinding) {
+                Label("Select", systemImage: "checkmark.circle")
             }
+            .help("Select multiple images")
+            .disabled(model.visibleItems.isEmpty)
         }
+        if #available(macOS 26.1, *) {
+            ToolbarItem(placement: .primaryAction) { thumbSizeSlider }
+                .sharedBackgroundVisibility(.hidden)
+                .visibilityPriority(.low)
+        } else {
+            ToolbarItem(placement: .primaryAction) { thumbSizeSlider }
+                .sharedBackgroundVisibility(.hidden)
+        }
+    }
+
+    /// Acts on the current photo. Attached to the detail column, which keeps
+    /// these buttons out of the toolbar section above the grid.
+    @ToolbarContentBuilder
+    private var detailToolbar: some ToolbarContent {
+        // The viewer's zoom controls come right before these, and the spacers
+        // in its own toolbar don't end up between them.
+        if model.isFullscreen { ToolbarSpacer(.fixed, placement: .primaryAction) }
         ToolbarItem(placement: .primaryAction) {
             Button { model.shareCurrent() } label: {
                 Label("Share", systemImage: "square.and.arrow.up")
@@ -144,6 +161,7 @@ struct ContentView: View {
             }
             .disabled(model.currentItem == nil)
         }
+        // Does nothing in the viewer; leaving it out makes room for the zoom controls.
         if !model.isFullscreen {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -296,14 +314,9 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 400)
-        // Attached to this column, so it sits at the right end of the toolbar
-        // section above the grid.
         .toolbar {
             // The viewer covers the grid and needs the room for its zoom controls.
-            if !model.isFullscreen {
-                ToolbarItem(placement: .primaryAction) { thumbSizeSlider }
-                    .sharedBackgroundVisibility(.hidden)
-            }
+            if !model.isFullscreen { gridToolbar }
         }
     }
 
@@ -313,7 +326,7 @@ struct ContentView: View {
             Slider(value: $thumbSize, in: 80...360) { Text("Thumbnail size") }
                 .labelsHidden()
                 .controlSize(.small)
-                .frame(width: 140)
+                .frame(width: 90)
             Image(systemName: "photo").imageScale(.large)
         }
         .foregroundStyle(.secondary)

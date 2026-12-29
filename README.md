@@ -20,7 +20,7 @@ Designed for flipping through large folders of photos with zero friction — thu
 
 ## Features
 
-- **Fast grid browsing** — lazy grid with quantized thumbnail sizes, adjustable via a slider in the window toolbar above the grid; thumbnails are served from a memory cache backed by QuickLook (the same cache Finder uses) with an ImageIO fallback
+- **Fast grid browsing** — lazy grid with quantized thumbnail sizes, adjustable via a slider in the window toolbar above the grid, next to the sort menu and the Select button; thumbnails are served from a memory cache backed by QuickLook (the same cache Finder uses) with an ImageIO fallback
 - **Instant navigation** — photos are decoded at the size of the viewer (not their native resolution), the photos around the current one are decoded ahead of time in both directions (those taken close together first), a photo already in memory appears without any delay, the previous photo stays up until the next one is ready (no blank flash), and queued prefetches that are no longer nearby are dropped, so browsing stays smooth even in folders with thousands of images. In macOS Low Data Mode, photos are not downloaded from iCloud ahead of time. Holding an arrow key moves from photo to photo, each one fully drawn before the next, and stops the moment the key is released
 - **RAW friendly** — camera RAW files are shown from their embedded full-size preview while browsing; the raw data is only developed when you zoom in past it
 - **Detail view** — fit-to-window by default, pinch to zoom, double-click to toggle fit ↔ 100 %, zoom shortcuts (⌘+/⌘−/⌘1/⌘0), progressive loading (instant preview → viewer-size decode → full native decode only when zoom needs it), animated GIF, APNG and WebP playback, EXIF orientation handled correctly
@@ -116,7 +116,8 @@ Build and run the `KukImg` scheme (⌘R). The only dependency is [Sparkle](https
 - `PhotosEditing` — the only writes to the Photos library: hearts and deletion. `PhotosAssetVersions` keeps an asset's URL (and so its cached images) stable when Kuk changes its heart
 - `MetadataCache` — deduplicated EXIF reads shared by the status bar and info panel
 - `PhotoCanvas` — shared image surface of the detail and fullscreen views: progressive loading, gapless switching (synchronous cache lookups; the old photo is replaced in one step), a debounce only while photos follow each other quickly (`SkimDetector`), zoom & pan (NSScrollView-backed)
-- `ZoomToolbar` — the zoom buttons and percentage in the window toolbar, shared by the detail and fullscreen views
+- `ZoomToolbar` — the zoom buttons and percentage as one item (one glass bubble) in the window toolbar, shared by the detail and fullscreen views
+- Toolbar sections — `ContentView` attaches the controls of the thumbnail list to the grid column and the actions on the current photo to the detail column, so each sits above its column; the fullscreen viewer leaves the grid's out
 - `HeldKeyStepper` — paces a held arrow key: a key repeat counts only once `PhotoCanvas` has fully shown the current photo and while the key is still down; other repeats are dropped, never queued
 - All decoding runs off the main thread. Thumbnail work is cancelled once nobody waits for it; a display-size decode that has started finishes and is cached
 
