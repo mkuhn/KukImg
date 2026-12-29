@@ -265,8 +265,13 @@ final class AppModel {
     private var assetFlagWrites: [String: Int] = [:]
     /// Heart changes run one after another, so the last key press wins.
     private var lastAssetFlagWrite: Task<Void, Never>?
+    /// Background tag writes run one after another, too.
+    private var lastFileFlagWrite: Task<Void, Never>?
+    /// What the user rejected since the launch, for the trash-on-quit option.
+    @ObservationIgnored private(set) var sessionRejects = SessionRejects()
     /// The system's delete confirmation is up; another one mustn't queue.
     private var isDeletingAssets = false
+    private var assetDeletion: Task<Void, Never>?
     /// Folder navigation requests run one after another, each starting from
     /// wherever the previous one went.
     private var folderNavigation: Task<Void, Never>?
@@ -1225,7 +1230,7 @@ final class AppModel {
         guard !ids.isEmpty else { return }
         guard !isDeletingAssets else { NSSound.beep(); return }
         isDeletingAssets = true
-        Task {
+        assetDeletion = Task {
             let result = await PhotosEditing.delete(ids)
             isDeletingAssets = false
             switch result {
@@ -1237,6 +1242,7 @@ final class AppModel {
                 // Something in the selection (a shared photo) had to stay.
                 if deleted.count < ids.count { NSSound.beep() }
                 AssetFlagStore.set(nil, for: deleted)
+                sessionRejects.remove(assets: deleted)
                 let gone = Set(deleted)
                 removeFromGrid((searchResults ?? items).filter { $0.assetIdentifier.map(gone.contains) ?? false })
             }
@@ -1265,6 +1271,8 @@ final class AppModel {
     /// from the start, because undo registration has to happen synchronously.
     final class TrashBatch {
         var entries: [TrashedItem] = []
+        /// Files among them that were rejected in this session.
+        var sessionRejects: Set<URL> = []
     }
 
     nonisolated struct TrashedItem: Sendable {
@@ -1276,6 +1284,7 @@ final class AppModel {
     /// manager. Restore registers a re-trash in turn, so undo/redo cycles work.
     private func performTrash(_ urls: [URL], actionName: String) {
         let batch = TrashBatch()
+        batch.sessionRejects = sessionRejects.remove(files: urls)
         undoManager?.registerUndo(withTarget: self) { model in
             model.restoreFromTrash(batch, actionName: actionName)
         }
@@ -1286,6 +1295,8 @@ final class AppModel {
             }.value
             batch.entries = result.trashed
             if result.failures > 0 {
+                let stayed = batch.sessionRejects.subtracting(result.trashed.map(\.originalURL))
+                sessionRejects.restore(files: stayed)
                 NSSound.beep()
                 rescan()
             }
@@ -1302,10 +1313,13 @@ final class AppModel {
         undoManager?.setActionName(actionName)
         pendingSelection = originals.first
         Task {
-            let failures = await Task.detached(priority: .userInitiated) {
+            let failed = await Task.detached(priority: .userInitiated) {
                 FileOperations.restore(entries)
             }.value
-            if failures > 0 { NSSound.beep() }
+            // They come back with their tag, so they are rejects again.
+            let restored = Set(originals).subtracting(failed)
+            sessionRejects.restore(files: batch.sessionRejects.intersection(restored))
+            if !failed.isEmpty { NSSound.beep() }
             rescan()
         }
     }
@@ -1443,6 +1457,7 @@ final class AppModel {
         } else {
             flag
         }
+        sessionRejects.record(newFlag, for: targets, previous: flags)
         var updated = flags
         for target in targets { updated[target.url] = newFlag }
         flags = updated
@@ -1459,12 +1474,15 @@ final class AppModel {
         flaggedDuringScan.formUnion(files)
         // A few tags are microseconds of work; thousands go to the background.
         // A read-only volume simply keeps the flag for this session.
-        if files.count <= 64 {
+        // Files still being written there have to wait for their turn.
+        if files.count <= 64, flagWritesInFlight.isDisjoint(with: files) {
             for url in files { FinderTags.write(flag, to: url) }
             return
         }
         flagWritesInFlight.formUnion(files)
-        Task {
+        let previous = lastFileFlagWrite
+        lastFileFlagWrite = Task {
+            await previous?.value
             await Task.detached(priority: .userInitiated) {
                 for url in files { FinderTags.write(flag, to: url) }
             }.value
@@ -1554,6 +1572,23 @@ final class AppModel {
 
     func trashRejected() { delete(cullingItems.filter { flags[$0.url] == .reject }) }
 
+    func hasRejectsToTrashOnQuit(
+        enabled: Bool = UserDefaults.standard.bool(forKey: SessionRejects.trashOnQuitKey)
+    ) -> Bool {
+        enabled && !sessionRejects.isEmpty
+    }
+
+    /// The last thing before quitting: trashes what was rejected in this
+    /// session and still is, files first, because Photos asks the user.
+    func trashSessionRejects(using actions: RejectTrashActions = RejectTrashActions()) async {
+        // The latest key presses may still be on their way to the disk.
+        await lastFileFlagWrite?.value
+        await sessionRejects.trashFiles(using: actions)
+        await lastAssetFlagWrite?.value
+        await assetDeletion?.value
+        await sessionRejects.deleteAssets(using: actions)
+    }
+
     // MARK: - Rotation
 
     func rotateCurrent(clockwise: Bool) { rotate(selectedItems, clockwise: clockwise) }
@@ -1613,6 +1648,7 @@ final class AppModel {
         }
         flags[destination] = flags[item.url]
         flags[item.url] = nil
+        sessionRejects.rename([(item.url, destination)])
         moveContentRecords([(item.url, destination)])
         pendingSelection = destination
         rescan()
@@ -1642,6 +1678,7 @@ final class AppModel {
         }
 
         var renamed: [(original: URL, destination: URL)] = []
+        var putBack: [(from: URL, to: URL)] = []
         for entry in staged {
             do {
                 try fm.moveItem(at: entry.temp, to: entry.destination)
@@ -1654,9 +1691,11 @@ final class AppModel {
                     for: original.lastPathComponent, in: original.deletingLastPathComponent()
                 )
                 try? fm.moveItem(at: entry.temp, to: free)
+                putBack.append((original, free))
                 failures += 1
             }
         }
+        sessionRejects.rename(renamed.map { ($0.original, $0.destination) } + putBack)
         // Tags travel with the files; mirror that in memory until the rescan.
         let before = flags
         var updated = flags
@@ -1818,16 +1857,17 @@ nonisolated enum FileOperations {
         return TrashResult(trashed: trashed, failures: failures)
     }
 
-    static func restore(_ entries: [AppModel.TrashedItem]) -> Int {
-        var failures = 0
+    /// Returns the original URLs of the files that couldn't be restored.
+    static func restore(_ entries: [AppModel.TrashedItem]) -> [URL] {
+        var failed: [URL] = []
         for entry in entries {
             do {
                 try FileManager.default.moveItem(at: entry.trashURL, to: entry.originalURL)
             } catch {
-                failures += 1
+                failed.append(entry.originalURL)
             }
         }
-        return failures
+        return failed
     }
 
     /// Copies or moves a file into `dir` under a free name.

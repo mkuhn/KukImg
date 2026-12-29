@@ -24,6 +24,11 @@ nonisolated enum FinderTags {
         return nil
     }
 
+    /// The file's flag as it is on disk now, past any cached resource values.
+    static func read(_ url: URL) -> ImageFlag? {
+        flag(fromTagNames: readEntries(url).map(tagName))
+    }
+
     /// Replaces any Pick/Reject tag on the file with `flag` (nil removes both).
     @discardableResult
     static func write(_ flag: ImageFlag?, to url: URL) -> Bool {

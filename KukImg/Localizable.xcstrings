@@ -359,6 +359,16 @@
         }
       }
     },
+    "Applies to images rejected since Kuk was opened. For items in the Photos library, macOS asks for confirmation first." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Platí pro obrázky odmítnuté od spuštění aplikace Kuk. U položek z knihovny Fotky si macOS nejprve vyžádá potvrzení."
+          }
+        }
+      }
+    },
     "Browsing" : {
       "localizations" : {
         "cs" : {
@@ -699,6 +709,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Započítat i obrázky v podsložkách"
+          }
+        }
+      }
+    },
+    "Culling" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Třídění"
           }
         }
       }
@@ -1201,6 +1221,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Přesunout vybrané do složky…"
+          }
+        }
+      }
+    },
+    "Move rejected images to Trash when Kuk quits" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Při ukončení aplikace Kuk přesunout odmítnuté obrázky do koše"
           }
         }
       }

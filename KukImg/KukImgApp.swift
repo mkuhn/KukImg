@@ -7,6 +7,13 @@ import Sparkle
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var model: AppModel? { didSet { openPending() } }
     private var pendingURLs: [URL] = []
+    private let quitGate = QuitGate()
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        var work: (@MainActor () async -> Void)?
+        if let model, model.hasRejectsToTrashOnQuit() { work = { await model.trashSessionRejects() } }
+        return quitGate.shouldTerminate(work: work) { sender.reply(toApplicationShouldTerminate: true) }
+    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         pendingURLs.append(contentsOf: urls)

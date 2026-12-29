@@ -30,6 +30,7 @@ private struct GeneralSettingsView: View {
     @AppStorage("slideshowLoop") private var slideshowLoop = false
     @AppStorage("slideshowShuffle") private var slideshowShuffle = false
     @AppStorage("systemFullscreen") private var systemFullscreen = false
+    @AppStorage(SessionRejects.trashOnQuitKey) private var trashRejectsOnQuit = false
 
     private static let intervals: [Double] = [2, 4, 8, 15]
 
@@ -97,6 +98,12 @@ private struct GeneralSettingsView: View {
             Section("Viewer") {
                 Toggle("Use macOS full screen for the immersive view", isOn: $systemFullscreen)
                 Text("Opening the viewer (Return or double-click) also takes the window into full screen.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Culling") {
+                Toggle("Move rejected images to Trash when Kuk quits", isOn: $trashRejectsOnQuit)
+                Text("Applies to images rejected since Kuk was opened. For items in the Photos library, macOS asks for confirmation first.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

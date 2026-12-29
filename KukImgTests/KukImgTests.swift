@@ -25,7 +25,7 @@ private func item(_ name: String, in dir: String = "/tmp/kuk", modified: TimeInt
 }
 
 /// A scratch directory tree, removed when the test ends.
-private final class TempTree {
+final class TempTree {
     let root: URL
 
     init() throws {
