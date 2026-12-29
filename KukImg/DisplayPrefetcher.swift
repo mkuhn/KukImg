@@ -89,7 +89,8 @@ final class DisplayPrefetcher {
 
     /// Photos per side considered at all.
     private static let maximumReach = 200
-    private static let concurrentDecodes = 2
+    /// More would gain little and slow down the photo the user is waiting for.
+    private static let concurrentDecodes = min(4, max(2, ProcessInfo.processInfo.activeProcessorCount / 2))
     /// How long to stay within the core after the system took photos back.
     private static let backOff = Duration.seconds(60)
 
@@ -234,9 +235,12 @@ final class DisplayPrefetcher {
 
     private func pump() {
         guard let box else { return }
-        // What the next key press can show is always worth it.
+        // Running decodes count as filling the whole box, or several at once
+        // would overshoot the limit. What the next key press can show is always
+        // worth it.
         while running.count < Self.concurrentDecodes,
-              usedBytes < windowLimit || queue.first.map({ plan.prefix(nearCount + 1).contains($0) }) == true,
+              usedBytes + running.count * box.width * box.height * 4 < windowLimit
+                || queue.first.map({ plan.prefix(nearCount + 1).contains($0) }) == true,
               let item = queue.popFirst() {
             // Photos assets have their dimensions at hand; they are never cached.
             if let cost = cache.cachedCost(for: item, box: box),
