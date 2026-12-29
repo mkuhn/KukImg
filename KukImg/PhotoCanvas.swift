@@ -56,6 +56,29 @@ struct ZoomMath {
     }
 }
 
+/// Tells a single step to a photo from skimming past several.
+nonisolated struct SkimDetector {
+    /// Changes closer together than this count as skimming. Longer than the
+    /// time between quick key taps.
+    static let interval = Duration.milliseconds(300)
+
+    private var lastChange: ContinuousClock.Instant?
+    private var isSingleStep = false
+
+    mutating func photoChanged(at now: ContinuousClock.Instant) {
+        isSingleStep = lastChange.map { $0.duration(to: now) >= Self.interval } ?? true
+        lastChange = now
+    }
+
+    /// Whether to decode without waiting. True once per single step: later
+    /// decodes of the same photo come from resizing the window, which has to
+    /// settle first.
+    mutating func takeImmediateDecode() -> Bool {
+        defer { isSingleStep = false }
+        return isSingleStep
+    }
+}
+
 /// The image surface shared by DetailView and FullscreenView: progressive
 /// loading, animation playback, and zoom & pan. Tells `DisplayPrefetcher` which
 /// photo is shown so it can decode the ones around it.
@@ -66,9 +89,11 @@ struct ZoomMath {
 /// 2. otherwise the sharpest grid thumbnail in memory bridges the gap; if there
 ///    is none, the previous photo stays up until a thumbnail is ready, so the
 ///    canvas is never blank between two photos;
-/// 3. after a short debounce (so quick key taps skim instead of decoding every
-///    photo they pass) the photo is decoded to the viewport's size. A held
-///    arrow key waits for each photo (`HeldKeyStepper`), so it skips the debounce;
+/// 3. the photo is decoded to the viewport's size: at once after a single step
+///    or click, after a short debounce when photos follow each other quickly
+///    (`SkimDetector`), so quick key taps don't decode every photo they pass. A
+///    held arrow key waits for each photo (`HeldKeyStepper`), so it skips the
+///    debounce as well;
 /// 4. the native-resolution decode happens only once zoom needs its pixels.
 struct PhotoCanvas: View {
     @Environment(AppModel.self) private var model
@@ -96,6 +121,7 @@ struct PhotoCanvas: View {
     /// Set when the current zoom outresolves the decode; drives the lazy
     /// native-size decode task.
     @State private var nativeRequest: ImageItem?
+    @State private var skimDetector = SkimDetector()
 
     private struct LoadKey: Hashable {
         let item: ImageItem
@@ -145,6 +171,7 @@ struct PhotoCanvas: View {
         // Runs before the frame with the new item is drawn, unlike the tasks
         // below, so a photo in memory replaces the old one without a gap.
         .onChange(of: item, initial: true) { _, new in
+            skimDetector.photoChanged(at: .now)
             showFromMemory(new, box: box)
         }
         // Fires in the update that puts the finished photo on screen, so the
@@ -237,12 +264,12 @@ struct PhotoCanvas: View {
            let cached = ImageLoading.cachedDisplayImage(for: target, box: box) {
             show(cached)
         }
-        // Dimensions came only from memory so far; the file is read after the
+        // Dimensions came only from memory so far; the file is read after any
         // debounce, so skimming past photos doesn't touch the disk.
         guard let box else { return }
 
         let needsDecode = !isResolved(box)
-        if needsDecode, !model.keyStepper.isHolding {
+        if needsDecode, !skimDetector.takeImmediateDecode(), !model.keyStepper.isHolding {
             // 3. Debounce, then decode at viewport size.
             try? await Task.sleep(for: ImageLoading.settleDelay)
             guard !Task.isCancelled else { return }

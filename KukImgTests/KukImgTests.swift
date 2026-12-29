@@ -431,6 +431,35 @@ struct FinderTagsTests {
 // MARK: - Held arrow keys
 
 @MainActor
+struct SkimDetectorTests {
+    private let start = ContinuousClock.now
+
+    @Test func singleStepDecodesAtOnceButOnlyOnce() {
+        var detector = SkimDetector()
+        detector.photoChanged(at: start)
+        let first = detector.takeImmediateDecode()
+        // The window is resized: the same photo needs a bigger decode.
+        let second = detector.takeImmediateDecode()
+        #expect(first)
+        #expect(!second)
+    }
+
+    @Test func quickStepsWaitUntilTheyStop() {
+        var detector = SkimDetector()
+        detector.photoChanged(at: start)
+        detector.photoChanged(at: start + .milliseconds(150))
+        let second = detector.takeImmediateDecode()
+        detector.photoChanged(at: start + .milliseconds(300))
+        let third = detector.takeImmediateDecode()
+        detector.photoChanged(at: start + .milliseconds(900))
+        let afterPause = detector.takeImmediateDecode()
+        #expect(!second)
+        #expect(!third)
+        #expect(afterPause)
+    }
+}
+
+@MainActor
 struct HeldKeyStepperTests {
     @Test func repeatsWaitForThePhoto() {
         let stepper = HeldKeyStepper()

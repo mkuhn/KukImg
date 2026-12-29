@@ -115,7 +115,7 @@ Build and run the `KukImg` scheme (⌘R). The only dependency is [Sparkle](https
 - `FinderTags` / `AssetFlagStore` — culling flags persisted as coloured Finder tags; for Photos items a pick is the asset's heart and a reject is kept in the app's defaults
 - `PhotosEditing` — the only writes to the Photos library: hearts and deletion. `PhotosAssetVersions` keeps an asset's URL (and so its cached images) stable when Kuk changes its heart
 - `MetadataCache` — deduplicated EXIF reads shared by the status bar and info panel
-- `PhotoCanvas` — shared image surface of the detail and fullscreen views: progressive loading, gapless switching (synchronous cache lookups; the old photo is replaced in one step), zoom & pan (NSScrollView-backed)
+- `PhotoCanvas` — shared image surface of the detail and fullscreen views: progressive loading, gapless switching (synchronous cache lookups; the old photo is replaced in one step), a debounce only while photos follow each other quickly (`SkimDetector`), zoom & pan (NSScrollView-backed)
 - `ZoomToolbar` — the zoom buttons and percentage in the window toolbar, shared by the detail and fullscreen views
 - `HeldKeyStepper` — paces a held arrow key: a key repeat counts only once `PhotoCanvas` has fully shown the current photo and while the key is still down; other repeats are dropped, never queued
 - All decoding runs off the main thread. Thumbnail work is cancelled once nobody waits for it; a display-size decode that has started finishes and is cached
