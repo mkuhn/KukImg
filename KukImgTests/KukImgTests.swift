@@ -163,6 +163,51 @@ struct GridSelectionTests {
     }
 }
 
+// MARK: - Flag filter
+
+@MainActor
+struct FlagFilterTests {
+    private static let allFlags: [ImageFlag?] = [.pick, nil, .reject]
+
+    @Test(arguments: [
+        ([], [.pick, nil, .reject]),
+        ([.picked], [.pick]),
+        ([.unflagged], [nil]),
+        ([.rejected], [.reject]),
+        ([.picked, .unflagged], [.pick, nil]),
+        ([.picked, .rejected], [.pick, .reject]),
+        ([.unflagged, .rejected], [nil, .reject]),
+        ([.picked, .unflagged, .rejected], [.pick, nil, .reject]),
+    ] as [(Set<FlagFilter>, [ImageFlag?])])
+    func showsTheUnionOfTheChosenFlags(filter: Set<FlagFilter>, shown: [ImageFlag?]) {
+        #expect(Self.allFlags.filter { filter.matches($0) } == shown)
+        #expect(filter.isFiltering == (shown.count < Self.allFlags.count))
+    }
+
+    @Test func changingAFlagUpdatesTheFilteredGrid() {
+        let photo = ImageItem(
+            url: URL(string: "photos-asset://x/c.jpg")!, modifiedAt: .distantPast, fileSize: 0,
+            origin: .asset("x")
+        )
+        let model = AppModel()
+        model.items = [item("a.jpg"), item("b.jpg"), photo]
+        model.setFlag(.pick, for: [model.items[0]])
+
+        model.flagFilter = [.unflagged]
+        #expect(model.visibleItems.map(\.name) == ["b.jpg", "c.jpg"])
+        model.setFlag(.reject, for: [model.items[1]])
+        #expect(model.visibleItems.map(\.name) == ["c.jpg"])
+
+        model.flagFilter = [.picked, .rejected]
+        #expect(model.visibleItems.map(\.name) == ["a.jpg", "b.jpg"])
+        model.setFlag(nil, for: [model.items[0]])
+        #expect(model.visibleItems.map(\.name) == ["b.jpg"])
+
+        model.flagFilter = []
+        #expect(model.visibleItems.count == 3)
+    }
+}
+
 // MARK: - Renaming
 
 struct RenamePatternTests {

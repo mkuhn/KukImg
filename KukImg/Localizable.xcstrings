@@ -329,16 +329,6 @@
         }
       }
     },
-    "All Images" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Všechny obrázky"
-          }
-        }
-      }
-    },
     "All Metadata" : {
       "localizations" : {
         "cs" : {
@@ -1357,12 +1347,12 @@
         }
       }
     },
-    "No images with this flag." : {
+    "No images match the flag filter." : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Žádný obrázek s tímto označením."
+            "value" : "Filtru označení neodpovídají žádné obrázky."
           }
         }
       }
@@ -1931,16 +1921,6 @@
         }
       }
     },
-    "Show" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zobrazit"
-          }
-        }
-      }
-    },
     "Show Filenames" : {
       "localizations" : {
         "cs" : {
@@ -1987,6 +1967,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zobrazit ve Finderu"
+          }
+        }
+      }
+    },
+    "Show picked images" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazit vybrané obrázky"
+          }
+        }
+      }
+    },
+    "Show rejected images" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazit odmítnuté obrázky"
+          }
+        }
+      }
+    },
+    "Show unflagged images" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazit neoznačené obrázky"
           }
         }
       }
@@ -2219,6 +2229,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Velikost náhledů"
+          }
+        }
+      }
+    },
+    "Unflagged" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neoznačené"
           }
         }
       }

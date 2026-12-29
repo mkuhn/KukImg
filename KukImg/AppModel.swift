@@ -99,15 +99,27 @@ nonisolated enum ImageFlag: String, Sendable {
     case pick, reject
 }
 
-nonisolated enum FlagFilter: String, CaseIterable, Sendable {
-    case all, picked, rejected
+/// One of the grid's flag filter buttons. The ones switched on form a set: the
+/// grid shows their union, or everything while none is on.
+nonisolated enum FlagFilter: CaseIterable, Sendable {
+    case picked, unflagged, rejected
 
-    var label: String {
-        switch self {
-        case .all:      String(localized: "All Images")
-        case .picked:   String(localized: "Picked")
-        case .rejected: String(localized: "Rejected")
+    /// The button an image with this flag belongs to.
+    init(_ flag: ImageFlag?) {
+        self = switch flag {
+        case .pick:   .picked
+        case .reject: .rejected
+        case nil:     .unflagged
         }
+    }
+}
+
+nonisolated extension Set<FlagFilter> {
+    /// Whether the filter can hide anything; all buttons on is like none on.
+    var isFiltering: Bool { !isEmpty && count < FlagFilter.allCases.count }
+
+    func matches(_ flag: ImageFlag?) -> Bool {
+        !isFiltering || contains(FlagFilter(flag))
     }
 }
 
@@ -203,7 +215,7 @@ final class AppModel {
     var renameRequest: RenameRequest?
     /// Culling flags by item URL, mirrored from Finder tags / the asset store.
     private(set) var flags: [URL: ImageFlag] = [:] { didSet { flagSummary = nil } }
-    var flagFilter: FlagFilter = .all { didSet { updateVisibleItems() } }
+    var flagFilter: Set<FlagFilter> = [] { didSet { updateVisibleItems() } }
     private(set) var zoomRequest: ZoomRequest?
     /// Sidebar folders that are expanded, by path. Lives here (not in the
     /// rows) so folder navigation can reveal where it went.
@@ -324,10 +336,8 @@ final class AppModel {
                 $0.name.localizedCaseInsensitiveContains(filterText) || matches.contains($0.id)
             }
         }
-        switch flagFilter {
-        case .all:      break
-        case .picked:   filtered = filtered.filter { flags[$0.url] == .pick }
-        case .rejected: filtered = filtered.filter { flags[$0.url] == .reject }
+        if flagFilter.isFiltering {
+            filtered = filtered.filter { flagFilter.matches(flags[$0.url]) }
         }
 
         if includeSubfolders, groupByFolder, photoAlbum == nil, searchResults == nil {
@@ -1437,7 +1447,7 @@ final class AppModel {
         for target in targets { updated[target.url] = newFlag }
         flags = updated
         persist(newFlag, for: targets)
-        if flagFilter != .all { updateVisibleItems() }
+        if flagFilter.isFiltering { updateVisibleItems() }
     }
 
     private func persist(_ flag: ImageFlag?, for targets: [ImageItem]) {
@@ -1488,7 +1498,7 @@ final class AppModel {
                 if let id = item.assetIdentifier, failed.contains(id) { updated[item.url] = actual[id] }
             }
             flags = updated
-            if flagFilter != .all { updateVisibleItems() }
+            if flagFilter.isFiltering { updateVisibleItems() }
         }
     }
 

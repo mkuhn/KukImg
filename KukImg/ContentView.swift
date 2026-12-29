@@ -97,13 +97,6 @@ struct ContentView: View {
                 }
                 .pickerStyle(.inline)
                 Divider()
-                Picker("Show", selection: flagFilterBinding) {
-                    ForEach(FlagFilter.allCases, id: \.self) { filter in
-                        Text(filter.label).tag(filter)
-                    }
-                }
-                .pickerStyle(.inline)
-                Divider()
                 Toggle("Include Subfolders", isOn: subfoldersBinding)
                 Toggle("Group by Folder", isOn: groupBinding)
                     .disabled(!model.includeSubfolders)
@@ -122,6 +115,8 @@ struct ContentView: View {
             .help("Select multiple images")
             .disabled(model.visibleItems.isEmpty)
         }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) { FlagFilterButtons() }
         if #available(macOS 26.1, *) {
             ToolbarItem(placement: .primaryAction) { thumbSizeSlider }
                 .sharedBackgroundVisibility(.hidden)
@@ -206,10 +201,6 @@ struct ContentView: View {
 
     private var selectModeBinding: Binding<Bool> {
         Binding(get: { model.isSelectMode }, set: { model.isSelectMode = $0 })
-    }
-
-    private var flagFilterBinding: Binding<FlagFilter> {
-        Binding(get: { model.flagFilter }, set: { model.flagFilter = $0 })
     }
 
     private var sidebar: some View {
@@ -357,8 +348,8 @@ struct ContentView: View {
             String(localized: "Nothing found for “\(filter)”. Content search understands English words, like dog, beach or car.")
         } else if !filter.isEmpty {
             String(localized: "No images match “\(filter)”.")
-        } else if model.flagFilter != .all {
-            String(localized: "No images with this flag.")
+        } else if model.flagFilter.isFiltering {
+            String(localized: "No images match the flag filter.")
         } else if model.photoAlbum != nil {
             String(localized: "This album has no images.")
         } else {
@@ -377,6 +368,78 @@ struct ContentView: View {
         }
         .frame(minWidth: 300)
         .toolbar { detailToolbar }
+    }
+}
+
+/// Toggles for picked, unflagged and rejected images. One toolbar item, so
+/// they share one glass bubble. Switched on, a button gets its flag's colour
+/// (as on the thumbnails) and a highlight.
+private struct FlagFilterButtons: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(FlagFilter.allCases, id: \.self) { button(for: $0) }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func button(for filter: FlagFilter) -> some View {
+        let isOn = model.flagFilter.contains(filter)
+        return Button {
+            model.flagFilter.formSymmetricDifference([filter])
+        } label: {
+            Label(filter.label, systemImage: filter.symbol)
+                .labelStyle(.iconOnly)
+                .symbolRenderingMode(isOn && filter != .unflagged ? .palette : .monochrome)
+                .foregroundStyle(isOn ? filter.symbolStyle : AnyShapeStyle(.secondary), filter.color)
+                .frame(width: 28, height: 24)
+                .background(.primary.opacity(isOn ? 0.15 : 0), in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.borderless)
+        .help(filter.help)
+        .accessibilityLabel(filter.label)
+        .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
+    }
+}
+
+private extension FlagFilter {
+    var label: String {
+        switch self {
+        case .picked:    String(localized: "Picked")
+        case .unflagged: String(localized: "Unflagged")
+        case .rejected:  String(localized: "Rejected")
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .picked:    String(localized: "Show picked images")
+        case .unflagged: String(localized: "Show unflagged images")
+        case .rejected:  String(localized: "Show rejected images")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .picked:    "checkmark.circle.fill"
+        case .unflagged: "circle"
+        case .rejected:  "xmark.circle.fill"
+        }
+    }
+
+    /// The badge's check mark or cross is white; the plain circle has none.
+    var symbolStyle: AnyShapeStyle {
+        self == .unflagged ? AnyShapeStyle(.primary) : AnyShapeStyle(.white)
+    }
+
+    var color: Color {
+        switch self {
+        case .picked:    .green
+        case .unflagged: .primary
+        case .rejected:  .red
+        }
     }
 }
 
