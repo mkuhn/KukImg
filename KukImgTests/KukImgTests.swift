@@ -1026,6 +1026,22 @@ struct SandboxMigrationTests {
     }
 }
 
+struct LastShownAlbumTests {
+    @Test func remembersTheAlbumUntilAFolderIsShown() throws {
+        let suite = "LastShownAlbumTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(PhotoAlbum.lastShownID(in: defaults) == nil)
+
+        for kind in [PhotoAlbum.Kind.allPhotos, .favorites, .recents, .collection("ABC/L0/040")] {
+            PhotoAlbum.setLastShown(PhotoAlbum(kind: kind, title: "", symbol: "", count: 1), in: defaults)
+            #expect(PhotoAlbum.lastShownID(in: defaults) == kind.id)
+        }
+        PhotoAlbum.setLastShown(nil, in: defaults)
+        #expect(PhotoAlbum.lastShownID(in: defaults) == nil)
+    }
+}
+
 struct RecentFoldersTests {
     @Test func fallsBackToThePathWhenTheBookmarkFails() throws {
         let tree = try TempTree()

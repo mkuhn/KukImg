@@ -812,12 +812,22 @@ final class AppModel {
         }
     }
 
-    func restoreLastFolder() {
+    /// Reopens what was shown last: a Photos album or a folder. An album that
+    /// is gone or can't be read any more falls back to the last folder.
+    func restoreLastFolder() async {
         // Preference default is true; bool(forKey:) alone would default to false.
         let wanted = UserDefaults.standard.object(forKey: "restoreLastFolder") as? Bool ?? true
-        guard wanted,
-              openFolders.isEmpty,
-              let recent = recents.first,
+        guard wanted, openFolders.isEmpty else { return }
+        if let id = PhotoAlbum.lastShownID(in: .standard) {
+            let album = await photos.album(id: id)
+            // Something was opened in the meantime.
+            guard openFolders.isEmpty, folder == nil, photoAlbum == nil else { return }
+            if let album {
+                displayPhotos(album)
+                return
+            }
+        }
+        guard let recent = recents.first,
               let url = RecentFolders.resolve(recent) else { return }
         openRoot(url)
     }
@@ -898,6 +908,7 @@ final class AppModel {
         self.isLoading = true
         self.photoAlbum = nil
         self.folder = url
+        rememberForLaunch(nil)
         self.items = []
         self.selection = nil
         self.focusedFolder = nil
@@ -909,6 +920,11 @@ final class AppModel {
         revealInSidebar(url)
         startMonitoring(url)
         rescan()
+    }
+
+    private func rememberForLaunch(_ album: PhotoAlbum?) {
+        // The test host shares the app's preferences.
+        if !AppEnvironment.isRunningTests { PhotoAlbum.setLastShown(album, in: .standard) }
     }
 
     private func rememberCurrentSelection() {
@@ -1016,6 +1032,7 @@ final class AppModel {
         folderWatcher = nil
         folder = nil
         photoAlbum = album
+        rememberForLaunch(album)
         items = []
         selection = nil
         reloadGridFolders()

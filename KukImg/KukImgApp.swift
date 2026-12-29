@@ -59,7 +59,7 @@ struct KukImgApp: App {
                 .task {
                     guard !AppEnvironment.isRunningTests else { return }
                     appDelegate.model = model
-                    model.restoreLastFolder()
+                    await model.restoreLastFolder()
                     // Exported Photos copies pile up over time; prune them once
                     // per launch, off the main thread.
                     Task.detached(priority: .background) {

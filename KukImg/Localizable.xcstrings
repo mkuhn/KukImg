@@ -1813,12 +1813,12 @@
         }
       }
     },
-    "Reopen last folder at launch" : {
+    "Reopen last folder or album at launch" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Po spuštění otevřít poslední složku"
+            "value" : "Po spuštění otevřít poslední složku nebo album"
           }
         }
       }

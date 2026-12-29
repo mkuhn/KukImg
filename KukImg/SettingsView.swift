@@ -45,7 +45,7 @@ private struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section("Startup") {
-                Toggle("Reopen last folder at launch", isOn: $restoreLastFolder)
+                Toggle("Reopen last folder or album at launch", isOn: $restoreLastFolder)
             }
             Section("Browsing") {
                 Toggle("Show filenames under thumbnails", isOn: $showFilenames)

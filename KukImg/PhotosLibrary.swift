@@ -9,6 +9,15 @@ nonisolated struct PhotoAlbum: Identifiable, Hashable, Sendable {
         case favorites
         case recents
         case collection(String)
+
+        var id: String {
+            switch self {
+            case .allPhotos:          "kuk.allPhotos"
+            case .favorites:          "kuk.favorites"
+            case .recents:            "kuk.recents"
+            case .collection(let id): id
+            }
+        }
     }
 
     let kind: Kind
@@ -16,13 +25,17 @@ nonisolated struct PhotoAlbum: Identifiable, Hashable, Sendable {
     let symbol: String
     let count: Int
 
-    var id: String {
-        switch kind {
-        case .allPhotos:          "kuk.allPhotos"
-        case .favorites:          "kuk.favorites"
-        case .recents:            "kuk.recents"
-        case .collection(let id): id
-        }
+    var id: String { kind.id }
+
+    /// The album shown last, to reopen it at launch; nil after a folder.
+    static let lastShownKey = "lastPhotosAlbum"
+
+    static func lastShownID(in defaults: UserDefaults) -> String? {
+        defaults.string(forKey: lastShownKey)
+    }
+
+    static func setLastShown(_ album: PhotoAlbum?, in defaults: UserDefaults) {
+        defaults.set(album?.id, forKey: lastShownKey)
     }
 }
 
@@ -71,6 +84,13 @@ final class PhotosLibraryModel {
         isLoadingAlbums = false
     }
 
+    /// The album with this `PhotoAlbum.id`, without waiting for the whole
+    /// list; nil when it is gone or Kuk may not read the library.
+    func album(id: String) async -> PhotoAlbum? {
+        guard isAuthorized else { return nil }
+        return await Task.detached(priority: .userInitiated) { Self.fetchAlbum(id: id) }.value
+    }
+
     func items(in album: PhotoAlbum) async -> [ImageItem] {
         let limit = Self.assetLimit
         let kind = album.kind
@@ -93,25 +113,11 @@ final class PhotosLibraryModel {
     // MARK: - Fetching
 
     nonisolated private static func fetchAlbums() -> [PhotoAlbum] {
-        var result: [PhotoAlbum] = []
-
-        let allCount = PHAsset.fetchAssets(with: .image, options: nil).count
-        result.append(PhotoAlbum(
-            kind: .allPhotos, title: String(localized: "All Photos"), symbol: "photo.on.rectangle", count: allCount
-        ))
-
-        let smart: [(PHAssetCollectionSubtype, PhotoAlbum.Kind, String, String)] = [
-            (.smartAlbumFavorites, .favorites, String(localized: "Favorites"), "heart"),
-            (.smartAlbumRecentlyAdded, .recents, String(localized: "Recents"), "clock")
-        ]
-        for (subtype, kind, title, symbol) in smart {
-            let collections = PHAssetCollection.fetchAssetCollections(
-                with: .smartAlbum, subtype: subtype, options: nil
-            )
-            guard let collection = collections.firstObject else { continue }
-            let count = PHAsset.fetchAssets(in: collection, options: imageOptions()).count
-            guard count > 0 else { continue }
-            result.append(PhotoAlbum(kind: kind, title: title, symbol: symbol, count: count))
+        var result = [allPhotosAlbum()]
+        for kind in [PhotoAlbum.Kind.favorites, .recents] {
+            guard let collection = collection(for: kind) else { continue }
+            let album = album(kind: kind, collection: collection)
+            if album.count > 0 { result.append(album) }
         }
 
         let userAlbums = PHAssetCollection.fetchAssetCollections(
@@ -119,17 +125,36 @@ final class PhotosLibraryModel {
         )
         var albums: [PhotoAlbum] = []
         userAlbums.enumerateObjects { collection, _, _ in
-            let count = PHAsset.fetchAssets(in: collection, options: imageOptions()).count
-            guard count > 0 else { return }
-            albums.append(PhotoAlbum(
-                kind: .collection(collection.localIdentifier),
-                title: collection.localizedTitle ?? String(localized: "Album"),
-                symbol: "rectangle.stack",
-                count: count
-            ))
+            let album = album(kind: .collection(collection.localIdentifier), collection: collection)
+            if album.count > 0 { albums.append(album) }
         }
         albums.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         return result + albums
+    }
+
+    nonisolated private static func fetchAlbum(id: String) -> PhotoAlbum? {
+        let builtIn = [PhotoAlbum.Kind.allPhotos, .favorites, .recents]
+        let kind = builtIn.first { $0.id == id } ?? .collection(id)
+        if kind == .allPhotos { return allPhotosAlbum() }
+        return collection(for: kind).map { album(kind: kind, collection: $0) }
+    }
+
+    nonisolated private static func allPhotosAlbum() -> PhotoAlbum {
+        PhotoAlbum(
+            kind: .allPhotos, title: String(localized: "All Photos"), symbol: "photo.on.rectangle",
+            count: PHAsset.fetchAssets(with: .image, options: nil).count
+        )
+    }
+
+    nonisolated private static func album(kind: PhotoAlbum.Kind, collection: PHAssetCollection) -> PhotoAlbum {
+        let (title, symbol) = switch kind {
+        case .allPhotos:  (String(localized: "All Photos"), "photo.on.rectangle")
+        case .favorites:  (String(localized: "Favorites"), "heart")
+        case .recents:    (String(localized: "Recents"), "clock")
+        case .collection: (collection.localizedTitle ?? String(localized: "Album"), "rectangle.stack")
+        }
+        let count = PHAsset.fetchAssets(in: collection, options: imageOptions()).count
+        return PhotoAlbum(kind: kind, title: title, symbol: symbol, count: count)
     }
 
     nonisolated private static func imageOptions(sorted: Bool = false) -> PHFetchOptions {
