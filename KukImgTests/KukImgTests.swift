@@ -185,6 +185,31 @@ struct FlagFilterTests {
         #expect(filter.isFiltering == (shown.count < Self.allFlags.count))
     }
 
+    @Test func survivesARelaunch() throws {
+        let suite = "KukTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(Set<FlagFilter>(from: defaults).isEmpty)
+        for filter in [[.picked, .rejected], [.unflagged], []] as [Set<FlagFilter>] {
+            filter.save(to: defaults)
+            #expect(Set<FlagFilter>(from: defaults) == filter)
+        }
+    }
+
+    @Test func openingAHiddenImageClearsTheFilter() async throws {
+        let tree = try TempTree()
+        try tree.file("a.jpg")
+        let url = try tree.file("b.jpg")
+        let model = AppModel()
+        model.flagFilter = [.picked]
+        // Not handleDrop, which would add the folder to the user's recents.
+        model.expectImage(url.canonicalPath)
+        model.display(folder: tree.root.canonicalPath)
+        for _ in 0..<200 where model.selection == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(model.flagFilter.isEmpty)
+        #expect(model.currentItem?.name == "b.jpg")
+    }
+
     @Test func changingAFlagUpdatesTheFilteredGrid() {
         let photo = ImageItem(
             url: URL(string: "photos-asset://x/c.jpg")!, modifiedAt: .distantPast, fileSize: 0,

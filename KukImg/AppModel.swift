@@ -101,7 +101,7 @@ nonisolated enum ImageFlag: String, Sendable {
 
 /// One of the grid's flag filter buttons. The ones switched on form a set: the
 /// grid shows their union, or everything while none is on.
-nonisolated enum FlagFilter: CaseIterable, Sendable {
+nonisolated enum FlagFilter: String, CaseIterable, Sendable {
     case picked, unflagged, rejected
 
     /// The button an image with this flag belongs to.
@@ -120,6 +120,16 @@ nonisolated extension Set<FlagFilter> {
 
     func matches(_ flag: ImageFlag?) -> Bool {
         !isFiltering || contains(FlagFilter(flag))
+    }
+
+    static let defaultsKey = "flagFilter"
+
+    init(from defaults: UserDefaults) {
+        self = Set((defaults.stringArray(forKey: Self.defaultsKey) ?? []).compactMap(FlagFilter.init))
+    }
+
+    func save(to defaults: UserDefaults) {
+        defaults.set(map(\.rawValue).sorted(), forKey: Self.defaultsKey)
     }
 }
 
@@ -215,7 +225,13 @@ final class AppModel {
     var renameRequest: RenameRequest?
     /// Culling flags by item URL, mirrored from Finder tags / the asset store.
     private(set) var flags: [URL: ImageFlag] = [:] { didSet { flagSummary = nil } }
-    var flagFilter: Set<FlagFilter> = [] { didSet { updateVisibleItems() } }
+    var flagFilter: Set<FlagFilter> = [] {
+        didSet {
+            // The test host shares the app's preferences.
+            if !AppEnvironment.isRunningTests { flagFilter.save(to: .standard) }
+            updateVisibleItems()
+        }
+    }
     private(set) var zoomRequest: ZoomRequest?
     /// Sidebar folders that are expanded, by path. Lives here (not in the
     /// rows) so folder navigation can reveal where it went.
@@ -249,6 +265,8 @@ final class AppModel {
     private var scanTask: Task<Void, Never>?
     /// File to select once the next scan finishes (used when an image is dropped).
     private var pendingSelection: URL?
+    /// Image opened from outside the app; it must show up despite the flag filter.
+    private var openedImage: URL?
     /// Last selection per folder path / album id, so switching back to a
     /// source restores the position (session-only).
     private var rememberedSelections: [String: ImageItem.ID] = [:]
@@ -288,6 +306,7 @@ final class AppModel {
         // Default is true; bool(forKey:) alone would default to false.
         self.groupByFolder = UserDefaults.standard.object(forKey: "groupByFolder") as? Bool ?? true
         self.showFoldersInGrid = UserDefaults.standard.bool(forKey: "showFoldersInGrid")
+        if !AppEnvironment.isRunningTests { self.flagFilter = Set(from: .standard) }
         self.recents = RecentFolders.all()
         photos.onLibraryChange = { [weak self] in
             self?.refreshPhotoAlbum()
@@ -817,12 +836,18 @@ final class AppModel {
         recents = []
     }
 
+    /// The next scan selects this image, even if the flag filter would hide it.
+    func expectImage(_ url: URL) {
+        pendingSelection = url
+        openedImage = url
+    }
+
     func handleDrop(_ url: URL) {
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .contentTypeKey])
         if values?.isDirectory == true {
             openRoot(url)
         } else if values?.contentType?.conforms(to: .image) == true {
-            pendingSelection = url.canonicalPath
+            expectImage(url.canonicalPath)
             let parent = url.deletingLastPathComponent()
             if (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) != nil {
                 openRoot(parent)
@@ -1128,6 +1153,12 @@ final class AppModel {
         let initialLoad = isLoading
         isLoading = false
         items = result
+        if let opened = openedImage {
+            if index(of: opened) == nil, flagFilter.isFiltering, result.contains(where: { $0.id == opened }) {
+                flagFilter = []
+            }
+            openedImage = nil
+        }
         if let pending = pendingSelection, index(of: pending) != nil {
             selection = pending
         } else if selection == nil, initialLoad, focusedFolder == nil {
