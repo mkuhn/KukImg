@@ -56,6 +56,23 @@ struct ZoomMath {
     }
 }
 
+/// The point of a photo in the middle of the viewport, as a fraction of the
+/// photo's size, so it carries over to a photo with other dimensions.
+nonisolated struct PanPosition: Equatable {
+    let x: CGFloat
+    let y: CGFloat
+
+    init?(center: CGPoint, in size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return nil }
+        x = center.x / size.width
+        y = center.y / size.height
+    }
+
+    func center(in size: CGSize) -> CGPoint {
+        CGPoint(x: x * size.width, y: y * size.height)
+    }
+}
+
 /// Tells a single step to a photo from skimming past several.
 nonisolated struct SkimDetector {
     /// Changes closer together than this count as skimming. Longer than the
@@ -95,6 +112,8 @@ nonisolated struct SkimDetector {
 ///    held arrow key waits for each photo (`HeldKeyStepper`), so it skips the
 ///    debounce as well;
 /// 4. the native-resolution decode happens only once zoom needs its pixels.
+///
+/// A zoomed-in view stays at its zoom level and position when the photo changes.
 struct PhotoCanvas: View {
     @Environment(AppModel.self) private var model
     @Environment(\.displayScale) private var scale
@@ -193,6 +212,10 @@ struct PhotoCanvas: View {
         }
         .task(id: nativeRequest) {
             guard let target = nativeRequest else { return }
+            // Stepping while zoomed in asks for every photo passed, and a
+            // native decode that has started can't be stopped.
+            try? await Task.sleep(for: ImageLoading.settleDelay)
+            guard !Task.isCancelled else { return }
             let img = await ImageLoading.fullImage(for: target)
             if !Task.isCancelled, let img, loadedItem == target {
                 decoded = img
@@ -220,22 +243,38 @@ struct PhotoCanvas: View {
     /// to change together: the new photo in the old one's document size would be
     /// drawn distorted.
     private func present(_ target: ImageItem, preview newPreview: NSImage?) {
+        let newSize = ImageLoading.knownPixelSize(for: target)
+        // A new canvas has no position to keep, and without the dimensions the
+        // zoom level would apply to the size of the thumbnail.
+        if loadedItem == nil || newSize == nil { zoomMode = .fit }
         loadedItem = target
-        zoomMode = .fit
         decoded = nil
         preview = newPreview
         animatedURL = nil
         animationChecked = false
         nativeRequest = nil
         failedItem = nil
-        pixelSize = ImageLoading.cachedMetadata(for: target).flatMap(Self.pixelSize(from:))
+        pixelSize = newSize
     }
+
+    /// Whether the photo on screen is zoomed, so the next one has to be too.
+    private var carriesZoom: Bool { loadedItem != nil && zoomMode != .fit }
 
     /// Switches to `target` using only what is in memory: a big enough decode,
     /// or else a smaller one or the best thumbnail. Leaves the previous photo
     /// up when there is nothing to show yet.
     private func showFromMemory(_ target: ImageItem, box: DecodeBox?) {
         guard loadedItem != target else { return }
+        if carriesZoom {
+            // `load` reads the dimensions first; until then the old photo stays.
+            guard ImageLoading.knownPixelSize(for: target) != nil else { return }
+            // Going back and forth between two zoomed photos stays sharp.
+            if let native = ImageLoading.cachedFullImage(for: target) {
+                present(target, preview: nil)
+                show(native)
+                return
+            }
+        }
         if let box, let decode = ImageLoading.cachedDisplayImage(for: target, box: box) {
             present(target, preview: nil)
             show(decode)
@@ -249,6 +288,11 @@ struct PhotoCanvas: View {
         let target = item
         let box = box
         showFromMemory(target, box: box)
+        if loadedItem != target, carriesZoom, ImageLoading.knownPixelSize(for: target) == nil {
+            _ = await ImageLoading.metadata(for: target)
+            guard !Task.isCancelled else { return }
+            showFromMemory(target, box: box)
+        }
         if loadedItem != target {
             let thumb = await ImageLoading.thumbnail(for: target, pointSize: 512, scale: scale)
             guard !Task.isCancelled else { return }
@@ -276,7 +320,7 @@ struct PhotoCanvas: View {
         }
         if pixelSize == nil, let meta = await ImageLoading.metadata(for: target) {
             guard !Task.isCancelled else { return }
-            pixelSize = Self.pixelSize(from: meta)
+            pixelSize = meta.pixelSize
         }
         // Checked even when a decode came from the cache: the neighbour
         // prefetch decodes an animation's first frame like any still image.
@@ -302,11 +346,6 @@ struct PhotoCanvas: View {
         // The user may have zoomed in while the decode was running.
         requestNativeIfNeeded()
         prefetch(around: target, box: box)
-    }
-
-    private static func pixelSize(from meta: ImageMetadata) -> CGSize? {
-        guard let w = meta.pixelWidth, let h = meta.pixelHeight else { return nil }
-        return CGSize(width: w, height: h)
     }
 
     private func show(_ new: DisplayImage) {
@@ -345,7 +384,7 @@ struct PhotoCanvas: View {
 /// two-finger scroll and drag-to-pan when zoomed, double-click to toggle
 /// fit ↔ 100 %. The document is sized so magnification 1.0 means one image
 /// pixel per screen pixel, matching `ZoomMode.zoom`'s semantics.
-private struct ZoomableImageView: NSViewRepresentable {
+struct ZoomableImageView: NSViewRepresentable {
     let image: NSImage
     let animatedURL: URL?
     /// Document size in points (native pixels / screen scale).
@@ -356,6 +395,12 @@ private struct ZoomableImageView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
+        let scroll = Self.makeScrollView()
+        context.coordinator.attach(to: scroll)
+        return scroll
+    }
+
+    static func makeScrollView() -> NSScrollView {
         let scroll = NSScrollView()
         // The coordinator adds the scrollers while zoomed.
         scroll.hasHorizontalScroller = false
@@ -375,8 +420,6 @@ private struct ZoomableImageView: NSViewRepresentable {
         imageView.imageScaling = .scaleAxesIndependently
         imageView.animates = false
         scroll.documentView = imageView
-
-        context.coordinator.attach(to: scroll)
         return scroll
     }
 
@@ -402,6 +445,13 @@ private struct ZoomableImageView: NSViewRepresentable {
         /// Non-zero while the coordinator itself changes the scroll view, so
         /// the resulting notifications aren't echoed back into the binding.
         private var programmaticDepth = 0
+        /// Where the user is looking while zoomed. Kept apart from the scroll
+        /// position: a smaller photo may not be able to show that place, but
+        /// the one after it should.
+        private var position: PanPosition?
+        /// The visible center after the last `restorePosition`. Layout can
+        /// report it again later, which isn't the user scrolling.
+        private var restoredCenter: NSPoint?
         private var animation: AnimationPlayer?
 
         func attach(to scroll: NSScrollView) {
@@ -445,7 +495,7 @@ private struct ZoomableImageView: NSViewRepresentable {
             }
             if imageView.frame.size != view.pointSize {
                 imageView.frame = NSRect(origin: .zero, size: view.pointSize)
-                if isFit { applyFit() }
+                if isFit { applyFit() } else { restorePosition() }
             }
 
             switch view.zoom {
@@ -455,6 +505,7 @@ private struct ZoomableImageView: NSViewRepresentable {
                 isFit = false
                 if abs(scroll.magnification - z) > 0.005 {
                     scroll.setMagnification(z, centeredAt: visibleCenter)
+                    recordPosition()
                 }
             }
         }
@@ -507,6 +558,7 @@ private struct ZoomableImageView: NSViewRepresentable {
                 programmaticDepth += 1
                 scroll.setMagnification(1.0, centeredAt: point)
                 programmaticDepth -= 1
+                recordPosition()
                 view?.zoom = .zoom(1.0)
             } else {
                 view?.zoom = .fit
@@ -527,6 +579,7 @@ private struct ZoomableImageView: NSViewRepresentable {
                 guard let fitMag = fitMagnification, abs(mag - fitMag) > 0.005 else { return }
                 isFit = false
             }
+            if !isRestoredCenter { recordPosition() }
             if case .zoom(let z) = view.zoom, abs(z - mag) < 0.001 { return }
             view.zoom = .zoom(mag)
         }
@@ -543,6 +596,30 @@ private struct ZoomableImageView: NSViewRepresentable {
                 scroll.contentSize.width / doc.frame.width,
                 scroll.contentSize.height / doc.frame.height
             )
+        }
+
+        private func recordPosition() {
+            guard let doc = scroll?.documentView else { return }
+            position = PanPosition(center: visibleCenter, in: doc.frame.size)
+            restoredCenter = nil
+        }
+
+        /// Scrolls to `position`, or as close as the photo allows.
+        private func restorePosition() {
+            guard let scroll, let doc = scroll.documentView, let position else { return }
+            let clip = scroll.contentView
+            let center = position.center(in: doc.frame.size)
+            var bounds = clip.bounds
+            bounds.origin = NSPoint(x: center.x - bounds.width / 2, y: center.y - bounds.height / 2)
+            clip.setBoundsOrigin(clip.constrainBoundsRect(bounds).origin)
+            scroll.reflectScrolledClipView(clip)
+            restoredCenter = visibleCenter
+        }
+
+        private var isRestoredCenter: Bool {
+            guard let restoredCenter else { return false }
+            let center = visibleCenter
+            return abs(center.x - restoredCenter.x) < 0.5 && abs(center.y - restoredCenter.y) < 0.5
         }
 
         private var visibleCenter: NSPoint {

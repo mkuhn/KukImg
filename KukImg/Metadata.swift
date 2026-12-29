@@ -18,6 +18,11 @@ nonisolated struct ImageMetadata: Sendable {
     var longitude: Double?
     var colorModel: String?
 
+    var pixelSize: CGSize? {
+        guard let w = pixelWidth, let h = pixelHeight else { return nil }
+        return CGSize(width: w, height: h)
+    }
+
     var megapixels: Double? {
         guard let w = pixelWidth, let h = pixelHeight else { return nil }
         return (Double(w) * Double(h)) / 1_000_000

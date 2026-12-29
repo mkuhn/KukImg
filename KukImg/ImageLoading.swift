@@ -1,4 +1,5 @@
 import AppKit
+import Photos
 
 /// Single entry point for turning an `ImageItem` into pixels or a real file on
 /// disk. Plain files go straight to the existing URL-based caches; Photos
@@ -45,6 +46,11 @@ nonisolated enum ImageLoading {
         await FullImageCache.shared.image(for: item, box: nil)
     }
 
+    /// The native decode if it is still in memory.
+    static func cachedFullImage(for item: ImageItem) -> DisplayImage? {
+        FullImageCache.shared.cached(for: item, box: nil)
+    }
+
     /// The file to play when the item is an animation (GIF, APNG, animated
     /// WebP/HEICS), nil for still images. Photos animations are exported first.
     static func animationURL(for item: ImageItem) async -> URL? {
@@ -82,6 +88,15 @@ nonisolated enum ImageLoading {
     /// Metadata that is already in memory, without any disk or PhotoKit work.
     static func cachedMetadata(for item: ImageItem) -> ImageMetadata? {
         MetadataCache.shared.cached(for: item.url, modifiedAt: item.modifiedAt)
+    }
+
+    /// Native dimensions if they can be had without reading a file.
+    static func knownPixelSize(for item: ImageItem) -> CGSize? {
+        if let size = cachedMetadata(for: item)?.pixelSize { return size }
+        guard case .asset(let id) = item.origin,
+              let asset = PhotosAssetRegistry.shared.asset(for: id),
+              asset.pixelWidth > 0, asset.pixelHeight > 0 else { return nil }
+        return CGSize(width: asset.pixelWidth, height: asset.pixelHeight)
     }
 
     /// A URL that really exists on disk, materializing a Photos asset first.

@@ -7,6 +7,7 @@
 
 import Foundation
 import CoreServices
+import SwiftUI
 import CoreLocation
 import CoreGraphics
 import ImageIO
@@ -643,6 +644,48 @@ struct DecodeBoxTests {
         #expect(math.fittedZoom == 0.5)
         #expect(math.apply(.zoomIn, to: .fit) == .zoom(0.625))
         #expect(math.apply(.actualSize, to: .fit) == .zoom(1))
+    }
+
+    /// Steps through photos of the given sizes (in points) while zoomed in, and
+    /// returns the relative position at the end.
+    private func positionAfterStepping(through sizes: [CGSize], zoom: CGFloat) throws -> PanPosition {
+        let scroll = ZoomableImageView.makeScrollView()
+        scroll.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let coordinator = ZoomableImageView.Coordinator()
+        coordinator.attach(to: scroll)
+        var mode = ZoomMode.fit
+        func show(_ size: CGSize) {
+            coordinator.update(scroll: scroll, view: ZoomableImageView(
+                image: NSImage(size: size), animatedURL: nil, pointSize: size, backgroundColor: .black,
+                zoom: Binding(get: { mode }, set: { mode = $0 })
+            ))
+        }
+        show(sizes[0])
+        mode = .zoom(zoom)
+        show(sizes[0])
+        // The user pans to a spot off the center.
+        let clip = scroll.contentView
+        clip.setBoundsOrigin(CGPoint(
+            x: sizes[0].width * 0.3 - clip.bounds.width / 2,
+            y: sizes[0].height * 0.7 - clip.bounds.height / 2
+        ))
+        for size in sizes.dropFirst() { show(size) }
+        #expect(mode == .zoom(zoom))
+        #expect(abs(scroll.magnification - zoom) < 0.001)
+        let size = try #require(sizes.last)
+        return try #require(PanPosition(center: CGPoint(x: clip.bounds.midX, y: clip.bounds.midY), in: size))
+    }
+
+    @Test(arguments: [
+        [CGSize(width: 2000, height: 1500), CGSize(width: 2000, height: 1500)],
+        [CGSize(width: 2000, height: 1500), CGSize(width: 3000, height: 4000)],
+        // The photo in between fits the viewport, so it can't show the spot.
+        [CGSize(width: 2000, height: 1500), CGSize(width: 100, height: 80), CGSize(width: 2000, height: 1500)]
+    ])
+    func zoomAndPositionCarryOverToTheNextPhoto(sizes: [CGSize]) throws {
+        let position = try positionAfterStepping(through: sizes, zoom: 1.5)
+        #expect(abs(position.x - 0.3) < 0.005)
+        #expect(abs(position.y - 0.7) < 0.005)
     }
 
     @Test func fitLabelHasNoPercentageUntilTheSizeIsKnown() {
