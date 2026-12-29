@@ -31,7 +31,7 @@ Designed for flipping through large folders of photos with zero friction — thu
 - **Convert** (⇧⌘E) — batch conversion to PNG, JPEG, HEIC, TIFF, WebP, GIF or BMP with adjustable quality
 - **Rename** (⌘⌥R) — single rename or batch rename with a numbered pattern (`Trip-###` → Trip-001, Trip-002, …)
 - **Rotate** (⌘L/⌘R) — lossless rotation via the EXIF orientation tag
-- **Metadata panel** — dimensions, camera, lens, ISO, shutter, aperture, focal length, GPS from EXIF with an Open in Maps link
+- **Metadata panel** — dimensions, camera, lens, ISO, shutter, aperture, focal length, GPS from EXIF with a small map of where the photo was taken (tiles come from Apple's servers) and an Open in Maps link
 - **Filter & sort** — live filename filter, eight sort orders (including Date Taken from EXIF), optional recursive folder scan with per-folder grouped sections, optional filename labels under thumbnails
 - **Content search** (opt-in in Settings) — finds images by what's in them, using English words ("dog", "beach", "dog beach") or text visible in the photo (receipts, signs, screenshots); searches the current folder or everywhere (all open folders and the Photos library). Images are analyzed on this Mac with Apple's Vision framework and the index is kept on disk, so only new or changed images are processed again
 - **Live folder watching** — files added or removed in Finder show up automatically

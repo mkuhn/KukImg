@@ -55,6 +55,11 @@ struct InfoPanel: View {
                 if let lat = meta?.latitude, let lon = meta?.longitude {
                     Divider()
                     section {
+                        if let coordinate = PhotoLocation.mapCoordinate(latitude: lat, longitude: lon) {
+                            LocationMap(coordinate: coordinate) {
+                                openInMaps(latitude: lat, longitude: lon)
+                            }
+                        }
                         row("GPS", String(format: "%.5f, %.5f", lat, lon))
                         Button {
                             openInMaps(latitude: lat, longitude: lon)

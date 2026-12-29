@@ -1449,6 +1449,16 @@
         }
       }
     },
+    "Map of where the photo was taken" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mapa místa, kde byla fotka pořízena"
+          }
+        }
+      }
+    },
     "Open in Maps" : {
       "localizations" : {
         "cs" : {

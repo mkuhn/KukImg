@@ -7,6 +7,7 @@
 
 import Foundation
 import CoreServices
+import CoreLocation
 import CoreGraphics
 import ImageIO
 import AppKit
@@ -1036,5 +1037,30 @@ struct AssetFlagTests {
         versions.keep(original, for: "a", modified: hearted)
         #expect(versions.version(of: "a", modified: hearted) == original)
         #expect(versions.version(of: "a", modified: edited) == edited)
+    }
+}
+
+// MARK: - Photo location
+
+struct PhotoLocationTests {
+    @Test func acceptsOrdinaryCoordinates() {
+        let c = PhotoLocation.mapCoordinate(latitude: 50.08, longitude: 14.42)
+        #expect(c?.latitude == 50.08)
+        #expect(c?.longitude == 14.42)
+        #expect(PhotoLocation.mapCoordinate(latitude: -90, longitude: 180) != nil)
+        #expect(PhotoLocation.mapCoordinate(latitude: 0, longitude: 10) != nil)
+    }
+
+    @Test func rejectsMissingOutOfRangeAndNonFinite() {
+        #expect(PhotoLocation.mapCoordinate(latitude: nil, longitude: 1) == nil)
+        #expect(PhotoLocation.mapCoordinate(latitude: 1, longitude: nil) == nil)
+        #expect(PhotoLocation.mapCoordinate(latitude: 90.1, longitude: 0) == nil)
+        #expect(PhotoLocation.mapCoordinate(latitude: 0, longitude: -180.5) == nil)
+        #expect(PhotoLocation.mapCoordinate(latitude: .nan, longitude: 1) == nil)
+        #expect(PhotoLocation.mapCoordinate(latitude: 1, longitude: .infinity) == nil)
+    }
+
+    @Test func zeroZeroIsTreatedAsMissing() {
+        #expect(PhotoLocation.mapCoordinate(latitude: 0, longitude: 0) == nil)
     }
 }
