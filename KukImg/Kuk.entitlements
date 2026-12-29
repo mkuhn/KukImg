@@ -5,5 +5,8 @@
 	<!-- Hardened runtime: browse albums from the system Photos library -->
 	<key>com.apple.security.personal-information.photos-library</key>
 	<true/>
+	<!-- Hardened runtime: show a library item in Photos ("Edit In") -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
 </dict>
 </plist>

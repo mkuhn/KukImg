@@ -101,6 +101,20 @@ private struct GeneralSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            Section("Edit In") {
+                ForEach(EditorApps.shared.added) { app in
+                    HStack {
+                        Image(nsImage: EditInMenu.icon(of: app))
+                        Text(app.name)
+                        Spacer()
+                        Button("Remove") { EditorApps.shared.remove(app) }
+                    }
+                }
+                Button("Add Application…") { EditorApps.shared.chooseApplication() }
+                Text("Kuk finds common image editors by itself. Photos library items can only be edited in Photos.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Section("Culling") {
                 Toggle("Move rejected images to Trash when Kuk quits", isOn: $trashRejectsOnQuit)
                 Text("Applies to images rejected since Kuk was opened. For items in the Photos library, macOS asks for confirmation first.")

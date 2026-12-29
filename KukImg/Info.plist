@@ -8,6 +8,8 @@
 	<string>UPg5yEP2uVDXExP4ms70HVZN97UUBVEleB/w+SRSGZ4=</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Kuk shows the albums from your Photos library so you can browse, share and convert those images. Picking a photo marks it as a favorite, and photos you move to the Trash go to Recently Deleted.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Kuk shows the selected photo in Photos so you can edit it there.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

@@ -234,6 +234,11 @@ struct ImageGridView: View {
             Label("Convert\(label)…", systemImage: "arrow.triangle.2.circlepath")
         }
         Menu {
+            EditInMenu(items: targets)
+        } label: {
+            Label("Edit In", systemImage: "paintbrush")
+        }
+        Menu {
             OpenWithMenu(items: targets)
         } label: {
             Label("Open With", systemImage: "arrow.up.forward.app")

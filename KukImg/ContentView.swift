@@ -149,6 +149,14 @@ struct ContentView: View {
             .disabled(model.currentItem == nil)
         }
         ToolbarItem(placement: .primaryAction) {
+            Menu { EditInMenu(items: model.selectedItems) } label: {
+                Label("Edit In", systemImage: "paintbrush")
+            }
+            .menuIndicator(.hidden)
+            .help("Edit in another application")
+            .disabled(model.currentItem == nil)
+        }
+        ToolbarItem(placement: .primaryAction) {
             Button {
                 model.showInfoPanel.toggle()
             } label: {

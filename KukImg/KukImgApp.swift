@@ -15,6 +15,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return quitGate.shouldTerminate(work: work) { sender.reply(toApplicationShouldTerminate: true) }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // Editors may have been installed or removed meanwhile.
+        if !AppEnvironment.isRunningTests { EditorApps.shared.refresh() }
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         pendingURLs.append(contentsOf: urls)
         openPending()
@@ -166,6 +171,9 @@ struct KukImgApp: App {
                 .disabled(!model.canGoToEnclosingFolder)
             }
             CommandMenu("Image") {
+                Menu("Edit In") { EditInMenu(items: model.selectedItems) }
+                    .disabled(model.currentItem == nil)
+                Divider()
                 Button("Rotate Left") { model.rotateCurrent(clockwise: false) }
                     .keyboardShortcut("l", modifiers: .command)
                     .disabled(model.currentItem == nil)

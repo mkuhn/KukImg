@@ -30,6 +30,7 @@ Designed for flipping through large folders of photos with zero friction — thu
 - **Multi-selection** — ⇧/⌘-click, ⌘A, or an iPhone-style Selection Mode (⇧⌘S) with checkboxes; share, convert, copy, trash and rename act on the whole selection
 - **Convert** (⇧⌘E) — batch conversion to PNG, JPEG, HEIC, TIFF, WebP, GIF or BMP with adjustable quality
 - **Rename** (⌘⌥R) — single rename or batch rename with a numbered pattern (`Trip-###` → Trip-001, Trip-002, …)
+- **Edit In** — open the selected images in Photomator, Pixelmator Pro, Photoshop, Affinity and other common editors found on the Mac, or in any app added by hand; edits go straight into the file. Items of the Photos library are shown in Photos instead, as edits to an exported copy would not reach the library
 - **Rotate** (⌘L/⌘R) — lossless rotation via the EXIF orientation tag
 - **Metadata panel** — dimensions, camera, lens, ISO, shutter, aperture, focal length, GPS from EXIF with a small map of where the photo was taken (tiles come from Apple's servers) and an Open in Maps link
 - **Filter & sort** — live filename filter, eight sort orders (including Date Taken from EXIF), optional recursive folder scan with per-folder grouped sections, optional filename labels under thumbnails
@@ -113,6 +114,7 @@ Build and run the `KukImg` scheme (⌘R). The only dependency is [Sparkle](https
 - `FolderNavigator` — depth-first walk of the open folder trees for next/previous folder
 - `ContentIndex` / `ContentAnalyzer` — content search: an actor queues images for Vision (classification, plus text recognition when a quick detector finds text), keeps the results in a JSON index in Application Support and answers queries; the displayed folder is indexed first, unchanged images are never analyzed twice
 - `FinderTags` / `AssetFlagStore` — culling flags persisted as coloured Finder tags; for Photos items a pick is the asset's heart and a reject is kept in the app's defaults
+- `EditorApps` / `EditorCatalog` — the "Edit In" menu: well-known editors are matched by bundle identifier among the installed apps, added ones are kept in the defaults; a Photos item is shown in Photos through its script command, which needs the Automation permission
 - `SessionRejects` / `QuitGate` — trash on quit: remembers what the user rejected since the launch (in memory only), and before trashing it checks each flag again on disk or in the asset store. Quitting waits for that, and for the confirmation macOS shows for Photos items; the app quits whatever the outcome
 - `PhotosEditing` — the only writes to the Photos library: hearts and deletion. `PhotosAssetVersions` keeps an asset's URL (and so its cached images) stable when Kuk changes its heart
 - `MetadataCache` — deduplicated EXIF reads shared by the status bar and info panel

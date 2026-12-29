@@ -309,6 +309,26 @@
         }
       }
     },
+    "Add" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přidat"
+          }
+        }
+      }
+    },
+    "Add Application…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přidat aplikaci…"
+          }
+        }
+      }
+    },
     "Add Folder…" : {
       "localizations" : {
         "cs" : {
@@ -773,6 +793,26 @@
         }
       }
     },
+    "Edit In" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upravit v aplikaci"
+          }
+        }
+      }
+    },
+    "Edit in another application" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upravit v jiné aplikaci"
+          }
+        }
+      }
+    },
     "Enclosing Folder" : {
       "localizations" : {
         "cs" : {
@@ -1089,6 +1129,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kuk vidí jen otevřený obrázek. Povolte přístup ke složce „%@“, abyste mohli procházet všechny obrázky v ní."
+          }
+        }
+      }
+    },
+    "Kuk finds common image editors by itself. Photos library items can only be edited in Photos." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kuk běžné editory obrázků najde sám. Položky z knihovny Fotek lze upravovat jen ve Fotkách."
+          }
+        }
+      }
+    },
+    "Kuk isn't allowed to control Photos" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kuk nemá povoleno ovládat Fotky"
           }
         }
       }
@@ -1571,6 +1631,16 @@
         }
       }
     },
+    "Photos (Import)" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotky (import)"
+          }
+        }
+      }
+    },
     "Photos items are exported to a temporary copy before converting." : {
       "localizations" : {
         "cs" : {
@@ -1667,6 +1737,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Odmítnuto"
+          }
+        }
+      }
+    },
+    "Remove" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odebrat"
           }
         }
       }
@@ -2269,6 +2349,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Velikost náhledů"
+          }
+        }
+      }
+    },
+    "To show a photo in Photos, allow it for Kuk in System Settings under Privacy & Security → Automation." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chcete-li zobrazit fotku ve Fotkách, povolte to pro Kuk v Nastavení systému v části Soukromí a zabezpečení → Automatizace."
           }
         }
       }
